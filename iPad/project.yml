@@ -1,0 +1,51 @@
+# Engram iPad 앱 — XcodeGen 프로젝트 정의
+#   brew install xcodegen
+#   cd iPad && xcodegen         → EngramPad.xcodeproj 가 생긴다 (git 에는 넣지 않는다)
+#
+# 아래 'Apple 계정이 필요한 값' 세 가지를 채워야 기기에 설치하고 iCloud 를 쓸 수 있다.
+# 비워 둔 채로도 시뮬레이터·CI 빌드(서명 없이)는 된다. README 'iPad 앱과 iCloud' 참고.
+name: EngramPad
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  developmentLanguage: ko
+settings:
+  base:
+    MARKETING_VERSION: "0.8.0"
+    CURRENT_PROJECT_VERSION: "8"
+    SWIFT_VERSION: "5.0"
+    # ── Apple 계정이 필요한 값 ──────────────────────────────
+    DEVELOPMENT_TEAM: ""                                  # 팀 ID (10자리)
+    ENGRAM_BUNDLE_ID: "com.theprofessor.engram.ipad"      # iPad 앱 번들 ID
+    ENGRAM_ICLOUD_CONTAINER: ""                           # 예: iCloud.com.theprofessor.engram (맥 앱과 같게)
+    # ────────────────────────────────────────────────────
+packages:
+  EngramCore:
+    path: ../Packages/EngramCore
+targets:
+  EngramPad:
+    type: application
+    platform: iOS
+    sources:
+      - path: Engram
+    dependencies:
+      - package: EngramCore
+        product: EngramCore
+      - sdk: PencilKit.framework
+      - sdk: PDFKit.framework
+    settings:
+      base:
+        PRODUCT_NAME: Engram
+        PRODUCT_BUNDLE_IDENTIFIER: $(ENGRAM_BUNDLE_ID)
+        INFOPLIST_FILE: Engram/Support/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Engram/Support/EngramPad.entitlements
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "2"
+        SUPPORTS_MACCATALYST: NO
+        ENABLE_PREVIEWS: YES
+schemes:
+  EngramPad:
+    build:
+      targets:
+        EngramPad: all

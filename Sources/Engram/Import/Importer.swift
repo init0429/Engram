@@ -180,7 +180,7 @@ enum Importer {
     }
 
     static func newestModification(_ urls: [URL]) -> Date? {
-        urls.compactMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }.max()
+        Store.newestModification(urls)
     }
 
     /// UTF-8 이 아니면 한국어 옛 인코딩(CP949) 등을 알아서 찾아 읽는다

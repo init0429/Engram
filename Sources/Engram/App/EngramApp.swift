@@ -5,8 +5,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        // 공부 계획 알림을 설정과 맞춰 둔다
+        // 공부 계획 알림을 설정과 맞춰 두고, 계획을 바꾸면 다시 건다
+        StudySettings.onPlanChange = { Reminder.reschedule() }
         Reminder.reschedule()
+        // iCloud: 열려 있는 문서의 PDF 는 바꾸지 않는다 (닫은 뒤에 맞춘다)
+        CloudSync.shared.busyDocuments = { AppState.shared.openDocumentIDs }
+        NotificationCenter.default.addObserver(forName: CloudSync.pdfReplaced, object: nil, queue: .main) { note in
+            AppState.shared.dropStaleReaders(note.userInfo?["ids"] as? [UUID] ?? [])
+        }
+        CloudSync.shared.start()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        CloudSync.shared.syncSoon(after: 1)
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {

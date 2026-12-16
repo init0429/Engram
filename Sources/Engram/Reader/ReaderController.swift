@@ -237,6 +237,7 @@ final class ReaderController: NSObject, ObservableObject {
     private var liveRect: PDFAnnotation?
 
     private var dirty = false
+    var hasUnsavedChanges: Bool { dirty }
     private var saveWork: DispatchWorkItem?
     private var ticker: Timer?
     private var lastActivity = Date()
@@ -660,33 +661,10 @@ final class ReaderController: NSObject, ObservableObject {
         }
     }
 
-    /// 선택 영역을 줄마다 형광펜 주석으로 만든다 (같은 묶음 ID). 아직 페이지에 붙이지는 않는다.
+    /// 선택 영역을 줄마다 형광펜 주석으로 만든다 (iPad 와 같은 방식)
     private func highlightAnnotations(for sel: PDFSelection, mark: Mark, id gid: UUID)
         -> (items: [Placed], page: PDFPage?, rect: CGRect) {
-        let tag = EngramTag(kind: .highlight, mark: mark, id: gid).string
-        var items: [Placed] = []
-        var firstPage: PDFPage?
-        var firstRect = CGRect.null
-
-        for line in sel.selectionsByLine() {
-            for page in line.pages {
-                let b = line.bounds(for: page)
-                guard b.width > 0.5, b.height > 0.5 else { continue }
-                let a = PDFAnnotation(bounds: b, forType: .highlight, withProperties: nil)
-                a.color = mark.highlightColor
-                a.quadrilateralPoints = [
-                    NSValue(point: NSPoint(x: 0, y: b.height)),
-                    NSValue(point: NSPoint(x: b.width, y: b.height)),
-                    NSValue(point: NSPoint(x: 0, y: 0)),
-                    NSValue(point: NSPoint(x: b.width, y: 0)),
-                ]
-                a.userName = tag
-                items.append((a, page))
-                if firstPage == nil { firstPage = page }
-                if page == firstPage { firstRect = firstRect.union(b) }
-            }
-        }
-        return (items, firstPage, firstRect)
+        PDFHighlights.annotations(for: sel, mark: mark, id: gid)
     }
 
     // MARK: - 카드 후보
@@ -1699,6 +1677,7 @@ final class ReaderController: NSObject, ObservableObject {
             try? fm.removeItem(at: tmpDir)
             dirty = false
             saveError = nil
+            CloudSync.shared.syncSoon()
         } catch {
             saveError = "저장하지 못했어요: \(error.localizedDescription)"
         }

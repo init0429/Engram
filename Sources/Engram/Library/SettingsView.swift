@@ -368,6 +368,7 @@ struct SettingsView: View {
 
     private var dataTab: some View {
         Form {
+            CloudSyncSection(sync: CloudSync.shared)
             Section {
                 LabeledContent("필기") {
                     Text("PDF 파일 안에 저장").foregroundStyle(.secondary)
@@ -396,5 +397,47 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// 설정 > 데이터: iCloud 로 맥과 iPad 맞추기
+struct CloudSyncSection: View {
+    @ObservedObject var sync: CloudSync
+
+    var body: some View {
+        Section {
+            Toggle("iCloud로 맥과 iPad 맞추기", isOn: $sync.enabled)
+                .disabled(sync.state == .notConfigured)
+            LabeledContent("상태") {
+                Text(status).foregroundStyle(.secondary)
+            }
+            if !sync.otherDevices.isEmpty {
+                LabeledContent("함께 쓰는 기기") {
+                    Text(sync.otherDevices.joined(separator: ", ")).foregroundStyle(.secondary)
+                }
+            }
+            if sync.root != nil {
+                HStack {
+                    Spacer()
+                    Button("지금 맞추기") { sync.syncNow() }
+                        .disabled(sync.state == .syncing)
+                }
+            }
+        } header: {
+            Text("iCloud")
+        } footer: {
+            Text("문서 목록, 필기한 PDF, 카드, 복습 기록을 같은 Apple 계정의 맥과 iPad에서 함께 써요. 원래 PDF 파일은 그 자리에 두고 iCloud에 사본을 둬요. 두 기기에서 같은 PDF를 고치면 나중에 고친 쪽을 쓰고, 다른 쪽은 데이터 폴더의 Backups에 남겨요.")
+        }
+    }
+
+    private var status: String {
+        switch sync.state {
+        case .notConfigured: return "이 빌드에는 iCloud가 설정되어 있지 않아요"
+        case .unavailable: return "iCloud에 로그인되어 있지 않거나 쓸 수 없어요"
+        case .off: return "꺼져 있어요"
+        case .syncing: return "맞추는 중…"
+        case .synced(let date): return "\(date.formatted(date: .omitted, time: .shortened))에 맞췄어요"
+        case .failed(let message): return message
+        }
     }
 }

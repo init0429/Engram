@@ -1,41 +1,54 @@
 import Foundation
+import EngramCore
 import PDFKit
 
 /// 라이브러리·카드·학습 기록을 ~/Library/Application Support/Engram/library.json 에 저장한다.
 /// 필기(주석) 자체는 PDF 파일 안에 저장되므로 다른 PDF 앱에서도 보인다.
-final class Store: ObservableObject {
-    static let shared = Store()
+public final class Store: ObservableObject {
+    public static let shared = Store()
 
-    @Published private(set) var documents: [DocumentRecord] = [] {
+    @Published public private(set) var documents: [DocumentRecord] = [] {
         didSet { refreshPractice() }
     }
-    @Published private(set) var cards: [Card] = []
-    @Published private(set) var folders: [Folder] = []
+    @Published public private(set) var cards: [Card] = []
+    @Published public private(set) var folders: [Folder] = []
     /// 카드를 풀 때마다 쌓이는 기록 (최근 것만 보관)
-    @Published private(set) var reviewLog: [ReviewEvent] = []
+    @Published public private(set) var reviewLog: [ReviewEvent] = []
     /// "yyyy-MM-dd" → 그날 문서를 읽은 시간(초)
-    @Published private(set) var studySeconds: [String: Double] = [:]
+    @Published public private(set) var studySeconds: [String: Double] = [:]
     /// 튜토리얼 연습 문서들
     private(set) var practiceIDs: Set<UUID> = []
 
-    static let reviewLogLimit = 15_000
+    public static let reviewLogLimit = 15_000
     /// "yyyy-MM-dd" → 그날 복습한 카드 수
-    @Published private(set) var activity: [String: Int] = [:]
+    @Published public private(set) var activity: [String: Int] = [:]
     /// "yyyy-MM-dd" → 그날 처음 시작한 새 카드 수 (하루 한도용)
-    @Published private(set) var newIntroduced: [String: Int] = [:]
+    @Published public private(set) var newIntroduced: [String: Int] = [:]
 
     private let fileURL: URL
     private var saveWork: DispatchWorkItem?
+    /// library.json 이 있는 폴더 (맥: ~/Library/Application Support/Engram)
+    public let directory: URL
+    /// 저장한 뒤에 부른다 (iCloud 동기화가 기기 파일을 새로 쓰게)
+    public var onSave: (() -> Void)?
+    /// 문서 파일을 이 기기에서 못 찾을 때 대신 쓸 곳 (iPad: iCloud 에 있는 PDF)
+    public var pdfFallback: ((DocumentRecord) -> URL?)?
 
     /// 이 앱보다 새 버전이 쓴 파일이면 덮어쓰지 않는다 (새 앱의 데이터를 잃지 않게)
     private(set) var readOnly = false
 
-    init() {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Engram", isDirectory: true)
+    /// directory 를 주면 그 폴더에 저장한다 (테스트용). 없으면 Application Support/Engram.
+    public init(directory: URL? = nil) {
+        let base = directory ?? Store.defaultDirectory
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        self.directory = base
         fileURL = base.appendingPathComponent("library.json")
         load()
+    }
+
+    public static var defaultDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Engram", isDirectory: true)
     }
 
     // MARK: 저장
@@ -83,32 +96,46 @@ final class Store: ObservableObject {
         refreshPractice()
     }
 
-    var snapshot: LibrarySnapshot {
+    public var snapshot: LibrarySnapshot {
         LibrarySnapshot(documents: documents, cards: cards, activity: activity, newIntroduced: newIntroduced,
                         folders: folders, reviewLog: reviewLog, studySeconds: studySeconds)
     }
 
-    func scheduleSave() {
+    public func scheduleSave() {
         saveWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.saveNow() }
         saveWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
     }
 
-    func saveNow() {
+    public func saveNow() {
+        if write() { onSave?() }
+    }
+
+    @discardableResult
+    private func write() -> Bool {
         saveWork?.cancel()
-        guard !readOnly else { return }
+        guard !readOnly else { return false }
         do {
             let data = try JSONEncoder().encode(snapshot)
             try data.write(to: fileURL, options: .atomic)
+            return true
         } catch {
             NSLog("Engram: 저장 실패 \(error)")
+            return false
         }
+    }
+
+    /// 다른 기기와 합친 라이브러리로 바꾼다. 동기화를 다시 부르지 않고 이 기기 파일에만 저장한다.
+    public func applySynced(_ snap: LibrarySnapshot) {
+        guard !readOnly else { return }
+        apply(snap)
+        write()
     }
 
     // MARK: 연습 문서
 
-    static func isTutorialPath(_ path: String) -> Bool {
+    public static func isTutorialPath(_ path: String) -> Bool {
         path.hasSuffix("/Engram/Engram 튜토리얼.pdf")
     }
 
@@ -116,23 +143,23 @@ final class Store: ObservableObject {
         practiceIDs = Set(documents.filter { $0.practice }.map(\.id))
     }
 
-    func isPractice(_ docID: UUID) -> Bool {
+    public func isPractice(_ docID: UUID) -> Bool {
         practiceIDs.contains(docID)
     }
 
     /// 연습 문서를 뺀 진짜 카드
-    var realCards: [Card] {
+    public var realCards: [Card] {
         practiceIDs.isEmpty ? cards : cards.filter { !practiceIDs.contains($0.docID) }
     }
 
     // MARK: 문서
 
-    func document(_ id: UUID) -> DocumentRecord? {
+    public func document(_ id: UUID) -> DocumentRecord? {
         documents.first { $0.id == id }
     }
 
     @discardableResult
-    func addDocument(at url: URL) -> DocumentRecord? {
+    public func addDocument(at url: URL) -> DocumentRecord? {
         let path = url.standardizedFileURL.path
         if let i = documents.firstIndex(where: { $0.path == path }) {
             documents[i].lastOpened = Date()
@@ -154,7 +181,7 @@ final class Store: ObservableObject {
         return record
     }
 
-    func resolvedURL(for doc: DocumentRecord) -> URL? {
+    public func resolvedURL(for doc: DocumentRecord) -> URL? {
         if let data = doc.bookmark {
             var stale = false
             if let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale),
@@ -171,20 +198,25 @@ final class Store: ObservableObject {
                 return url
             }
         }
-        let url = URL(fileURLWithPath: doc.path)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        if !doc.path.isEmpty {
+            let url = URL(fileURLWithPath: doc.path)
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+            // iPad 는 앱을 업데이트하면 앱 폴더 경로가 바뀐다: 같은 이름을 앱이 관리하는 폴더에서 찾는다
+            let managed = Store.managedDirectory.appendingPathComponent(url.lastPathComponent)
+            if managed.path != url.path, FileManager.default.fileExists(atPath: managed.path) { return managed }
+        }
+        return pdfFallback?(doc)
     }
 
     /// 가져온 문서의 공부용 PDF 를 두는 곳
-    static var managedDirectory: URL {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Engram/Documents", isDirectory: true)
+    public static var managedDirectory: URL {
+        let dir = defaultDirectory.appendingPathComponent("Documents", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
 
     @discardableResult
-    func addImported(id: UUID, title: String, pdfURL: URL, pageCount: Int, source: SourceInfo) -> DocumentRecord {
+    public func addImported(id: UUID, title: String, pdfURL: URL, pageCount: Int, source: SourceInfo) -> DocumentRecord {
         let record = DocumentRecord(
             id: id,
             title: title,
@@ -199,7 +231,16 @@ final class Store: ObservableObject {
         return record
     }
 
-    func document(forSourcePaths paths: [String]) -> DocumentRecord? {
+    /// 앱이 직접 놓아 둔 PDF 를 문서로 넣는다 (iPad: path 가 비어 있으면 iCloud 의 PDF 를 쓴다)
+    @discardableResult
+    public func addDocument(id: UUID, title: String, path: String, pageCount: Int) -> DocumentRecord {
+        let record = DocumentRecord(id: id, title: title, path: path, pageCount: pageCount, lastOpened: Date())
+        documents.insert(record, at: 0)
+        scheduleSave()
+        return record
+    }
+
+    public func document(forSourcePaths paths: [String]) -> DocumentRecord? {
         let wanted = Set(paths)
         return documents.first { record in
             guard let source = record.source else { return false }
@@ -208,7 +249,7 @@ final class Store: ObservableObject {
     }
 
     /// 원본 파일들의 현재 위치 (옮겼어도 북마크로 찾는다)
-    func sourceURLs(for doc: DocumentRecord) -> [URL] {
+    public func sourceURLs(for doc: DocumentRecord) -> [URL] {
         guard let source = doc.source else { return [] }
         return source.files.compactMap { file in
             if let bookmark = file.bookmark {
@@ -223,34 +264,39 @@ final class Store: ObservableObject {
         }
     }
 
-    func sourceChanged(_ doc: DocumentRecord) -> Bool {
+    public func sourceChanged(_ doc: DocumentRecord) -> Bool {
         guard let base = doc.source?.modified else { return false }
         let urls = sourceURLs(for: doc)
-        guard let newest = Importer.newestModification(urls) else { return false }
+        guard let newest = Store.newestModification(urls) else { return false }
         return newest.timeIntervalSince(base) > 1
     }
 
-    func relocate(_ id: UUID, to url: URL) {
+    /// 파일들 중 가장 최근에 고친 때
+    public static func newestModification(_ urls: [URL]) -> Date? {
+        urls.compactMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }.max()
+    }
+
+    public func relocate(_ id: UUID, to url: URL) {
         updateDocument(id) {
             $0.path = url.standardizedFileURL.path
             $0.bookmark = try? url.bookmarkData()
         }
     }
 
-    func updateDocument(_ id: UUID, _ change: (inout DocumentRecord) -> Void) {
+    public func updateDocument(_ id: UUID, _ change: (inout DocumentRecord) -> Void) {
         guard let i = documents.firstIndex(where: { $0.id == id }) else { return }
         change(&documents[i])
         scheduleSave()
     }
 
-    func removeDocument(_ id: UUID) {
+    public func removeDocument(_ id: UUID) {
         documents.removeAll { $0.id == id }
         cards.removeAll { $0.docID == id }
         scheduleSave()
     }
 
     /// 페이지 삽입·삭제 후 index 이상인 페이지 번호를 delta 만큼 민다 (카드·요약·페이지 수)
-    func shiftPages(docID: UUID, from index: Int, by delta: Int) {
+    public func shiftPages(docID: UUID, from index: Int, by delta: Int) {
         for i in cards.indices where cards[i].docID == docID && cards[i].page >= index {
             cards[i].page += delta
         }
@@ -267,7 +313,7 @@ final class Store: ObservableObject {
 
     // MARK: 책갈피
 
-    func toggleBookmark(docID: UUID, page: Int) {
+    public func toggleBookmark(docID: UUID, page: Int) {
         updateDocument(docID) { rec in
             var marks = rec.bookmarks ?? []
             if let i = marks.firstIndex(of: page) {
@@ -280,7 +326,7 @@ final class Store: ObservableObject {
         }
     }
 
-    func removeBookmark(docID: UUID, page: Int) {
+    public func removeBookmark(docID: UUID, page: Int) {
         updateDocument(docID) { rec in
             rec.bookmarks?.removeAll { $0 == page }
             if rec.bookmarks?.isEmpty == true { rec.bookmarks = nil }
@@ -289,26 +335,26 @@ final class Store: ObservableObject {
 
     // MARK: 폴더
 
-    func folder(_ id: UUID) -> Folder? {
+    public func folder(_ id: UUID) -> Folder? {
         folders.first { $0.id == id }
     }
 
     @discardableResult
-    func addFolder(name: String, colorIndex: Int, examDate: Date?) -> Folder {
+    public func addFolder(name: String, colorIndex: Int, examDate: Date?) -> Folder {
         let folder = Folder(id: UUID(), name: name, colorIndex: colorIndex, examDate: examDate, createdAt: Date())
         folders.append(folder)
         scheduleSave()
         return folder
     }
 
-    func updateFolder(_ id: UUID, _ change: (inout Folder) -> Void) {
+    public func updateFolder(_ id: UUID, _ change: (inout Folder) -> Void) {
         guard let i = folders.firstIndex(where: { $0.id == id }) else { return }
         change(&folders[i])
         scheduleSave()
     }
 
     /// 폴더를 지워도 안의 문서는 폴더 밖으로 나올 뿐 그대로 남는다
-    func removeFolder(_ id: UUID) {
+    public func removeFolder(_ id: UUID) {
         folders.removeAll { $0.id == id }
         for i in documents.indices where documents[i].folderID == id {
             documents[i].folderID = nil
@@ -317,7 +363,7 @@ final class Store: ObservableObject {
     }
 
     /// 폴더에 과목이 정해져 있으면, 과목이 없는 문서를 넣을 때 그 과목으로 정한다
-    func moveDocument(_ docID: UUID, to folderID: UUID?) {
+    public func moveDocument(_ docID: UUID, to folderID: UUID?) {
         let folderSubject = folderID.flatMap { folder($0)?.subject }
         updateDocument(docID) { doc in
             doc.folderID = folderID
@@ -327,21 +373,21 @@ final class Store: ObservableObject {
 
     // MARK: 과목
 
-    func subject(ofDoc id: UUID) -> StudySubject? {
+    public func subject(ofDoc id: UUID) -> StudySubject? {
         document(id)?.subjectKind
     }
 
     /// 복습에 실제로 쓰는 과목: 설정에서 과목별 복습을 꺼 두면 늘 nil (기본 흐름)
-    func activeSubject(ofDoc id: UUID) -> StudySubject? {
+    public func activeSubject(ofDoc id: UUID) -> StudySubject? {
         StudySettings.shared.subjectStages ? subject(ofDoc: id) : nil
     }
 
-    func setSubject(_ subject: StudySubject?, forDoc id: UUID) {
+    public func setSubject(_ subject: StudySubject?, forDoc id: UUID) {
         updateDocument(id) { $0.subject = subject?.rawValue }
     }
 
     /// 폴더 과목을 바꾸면 안의 문서 중 과목이 없거나 예전 폴더 과목이던 문서도 같이 바꾼다
-    func setSubject(_ subject: StudySubject?, forFolder id: UUID) {
+    public func setSubject(_ subject: StudySubject?, forFolder id: UUID) {
         guard let current = folder(id) else { return }
         let previous = current.subject
         let next = subject?.rawValue
@@ -356,24 +402,24 @@ final class Store: ObservableObject {
     }
 
     /// folderID 가 nil 이면 폴더 밖 문서
-    func documents(inFolder folderID: UUID?) -> [DocumentRecord] {
+    public func documents(inFolder folderID: UUID?) -> [DocumentRecord] {
         documents.filter { doc in
             if let f = doc.folderID, folder(f) != nil { return f == folderID }
             return folderID == nil
         }
     }
 
-    func docIDs(inFolder folderID: UUID) -> Set<UUID> {
+    public func docIDs(inFolder folderID: UUID) -> Set<UUID> {
         Set(documents.filter { $0.folderID == folderID }.map(\.id))
     }
 
     // MARK: 카드
 
-    func card(id: UUID) -> Card? {
+    public func card(id: UUID) -> Card? {
         cards.first { $0.id == id }
     }
 
-    func addCard(_ card: Card) {
+    public func addCard(_ card: Card) {
         if let i = cards.firstIndex(where: { $0.id == card.id }) {
             cards[i] = card
         } else {
@@ -382,72 +428,72 @@ final class Store: ObservableObject {
         scheduleSave()
     }
 
-    func updateCard(_ card: Card) {
+    public func updateCard(_ card: Card) {
         guard let i = cards.firstIndex(where: { $0.id == card.id }) else { return }
         cards[i] = card
         scheduleSave()
     }
 
     @discardableResult
-    func removeCard(id: UUID) -> Card? {
+    public func removeCard(id: UUID) -> Card? {
         guard let i = cards.firstIndex(where: { $0.id == id }) else { return nil }
         let c = cards.remove(at: i)
         scheduleSave()
         return c
     }
 
-    func cards(docID: UUID) -> [Card] {
+    public func cards(docID: UUID) -> [Card] {
         cards.filter { $0.docID == docID }
     }
 
     /// 오늘 더 시작할 수 있는 새 카드 수 (nil = 제한 없음)
-    var newSlotsLeft: Int? {
+    public var newSlotsLeft: Int? {
         DueCards.newSlotsLeft(limit: StudySettings.shared.newPerDay, introducedToday: newToday)
     }
 
-    var newToday: Int { newIntroduced[Store.dayKey(Date())] ?? 0 }
+    public var newToday: Int { newIntroduced[Store.dayKey(Date())] ?? 0 }
 
     /// 지금 복습할 카드 — 보류 제외, 새 카드는 하루 한도까지만 (오래된 것부터).
     /// 범위를 정하지 않으면 연습 문서 카드는 빠진다.
-    func dueCards(now: Date = Date(), docIDs: Set<UUID>?) -> [Card] {
+    public func dueCards(now: Date = Date(), docIDs: Set<UUID>?) -> [Card] {
         DueCards.select(from: cards, now: now, docIDs: docIDs, practiceIDs: practiceIDs, newSlotsLeft: newSlotsLeft)
     }
 
-    func dueCards(now: Date = Date(), docID: UUID? = nil) -> [Card] {
+    public func dueCards(now: Date = Date(), docID: UUID? = nil) -> [Card] {
         dueCards(now: now, docIDs: docID.map { Set([$0]) })
     }
 
-    func dueCount(docID: UUID? = nil, now: Date = Date()) -> Int {
+    public func dueCount(docID: UUID? = nil, now: Date = Date()) -> Int {
         dueCards(now: now, docID: docID).count
     }
 
-    func dueCount(docIDs: Set<UUID>, now: Date = Date()) -> Int {
+    public func dueCount(docIDs: Set<UUID>, now: Date = Date()) -> Int {
         dueCards(now: now, docIDs: docIDs).count
     }
 
     /// 한도 때문에 오늘 기다리는 새 카드 수
-    var newWaiting: Int {
+    public var newWaiting: Int {
         let all = realCards.filter { !$0.isSuspended && $0.srs.phase == .new }.count
         guard let slots = newSlotsLeft else { return 0 }
         return max(0, all - slots)
     }
 
-    func dueWithin(hours: Double, now: Date = Date()) -> Int {
+    public func dueWithin(hours: Double, now: Date = Date()) -> Int {
         let limit = now.addingTimeInterval(hours * 3600)
         return realCards.reduce(0) { $0 + (!$1.isSuspended && $1.srs.due > now && $1.srs.due <= limit ? 1 : 0) }
     }
 
-    var nextDue: Date? {
+    public var nextDue: Date? {
         realCards.filter { !$0.isSuspended }.map(\.srs.due).filter { $0 > Date() }.min()
     }
 
     /// 오늘부터 days 일 동안 날마다 예정된 복습 수 (0번째 = 오늘, 밀린 것 포함). 새 카드는 제외.
-    func forecast(days: Int, now: Date = Date()) -> [Int] {
+    public func forecast(days: Int, now: Date = Date()) -> [Int] {
         DueCards.forecast(realCards, days: days, now: now)
     }
 
     /// 카드에 남긴 내 설명 (비우면 지운다)
-    func setNote(_ id: UUID, _ text: String) {
+    public func setNote(_ id: UUID, _ text: String) {
         guard let i = cards.firstIndex(where: { $0.id == id }) else { return }
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let value: String? = t.isEmpty ? nil : t
@@ -456,20 +502,20 @@ final class Store: ObservableObject {
         scheduleSave()
     }
 
-    func setSuspended(_ id: UUID, _ value: Bool) {
+    public func setSuspended(_ id: UUID, _ value: Bool) {
         guard let i = cards.firstIndex(where: { $0.id == id }) else { return }
         cards[i].suspended = value ? true : nil
         scheduleSave()
     }
 
     /// 복습 기록을 지우고 새 카드로 되돌린다
-    func resetCard(_ id: UUID) {
+    public func resetCard(_ id: UUID) {
         guard let i = cards.firstIndex(where: { $0.id == id }) else { return }
         cards[i].srs = SRSState()
         scheduleSave()
     }
 
-    func logNewIntroduced(docID: UUID, at date: Date = Date()) {
+    public func logNewIntroduced(docID: UUID, at date: Date = Date()) {
         guard !isPractice(docID) else { return }
         newIntroduced[Store.dayKey(date), default: 0] += 1
         scheduleSave()
@@ -477,14 +523,14 @@ final class Store: ObservableObject {
 
     // MARK: 학습 기록
 
-    static func dayKey(_ date: Date) -> String {
+    public static func dayKey(_ date: Date) -> String {
         let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
     /// 카드를 한 장 풀었다. 연습 문서 카드는 기록하지 않는다. 남긴 기록을 돌려준다 (되돌리기용).
     @discardableResult
-    func logReview(_ card: Card, rating: Rating, seconds: Double, cram: Bool, at date: Date = Date()) -> ReviewEvent? {
+    public func logReview(_ card: Card, rating: Rating, seconds: Double, cram: Bool, at date: Date = Date()) -> ReviewEvent? {
         guard !isPractice(card.docID) else { return nil }
         let event = ReviewEvent(cardID: card.id, docID: card.docID, date: date, rating: rating.rawValue,
                                 seconds: seconds, cram: cram ? true : nil)
@@ -499,7 +545,7 @@ final class Store: ObservableObject {
 
     /// 방금 한 평가를 되돌린다: 카드 일정, 기록, 그날 복습 수, 새 카드 수까지.
     /// 그 사이에 카드 내용을 고쳤을 수 있으니 일정(srs)만 되돌린다.
-    func undoReview(_ event: ReviewEvent?, restoring card: Card, newIntroduced wasNew: Bool) {
+    public func undoReview(_ event: ReviewEvent?, restoring card: Card, newIntroduced wasNew: Bool) {
         if let i = cards.firstIndex(where: { $0.id == card.id }) {
             cards[i].srs = card.srs
         }
@@ -513,7 +559,7 @@ final class Store: ObservableObject {
     }
 
     /// 카드 한 장에 드는 시간(초). 최근에 떠올린 시간에 평가하는 시간을 조금 더한다.
-    var secondsPerCard: Double {
+    public var secondsPerCard: Double {
         let recent = reviewLog.suffix(300).filter { $0.seconds > 0 }
         guard recent.count >= 10 else { return 12 }
         let mean = recent.reduce(0.0) { $0 + min($1.seconds, 60) } / Double(recent.count)
@@ -521,18 +567,18 @@ final class Store: ObservableObject {
     }
 
     /// n장을 푸는 데 걸릴 것 같은 시간(분)
-    func minutes(forCards n: Int) -> Int {
+    public func minutes(forCards n: Int) -> Int {
         guard n > 0 else { return 0 }
         return max(1, Int((Double(n) * secondsPerCard / 60).rounded(.up)))
     }
 
-    func addStudyTime(_ seconds: Double, at date: Date = Date()) {
+    public func addStudyTime(_ seconds: Double, at date: Date = Date()) {
         guard seconds > 0 else { return }
         studySeconds[Store.dayKey(date), default: 0] += seconds
         scheduleSave()
     }
 
-    func events(on day: Date) -> [ReviewEvent] {
+    public func events(on day: Date) -> [ReviewEvent] {
         let cal = Calendar.current
         return reviewLog.filter { cal.isDate($0.date, inSameDayAs: day) }
     }
@@ -543,20 +589,26 @@ final class Store: ObservableObject {
     // 일주일에 하루는 쉬어도 끊기지 않는다. 하루 빠진 건 습관에 거의 영향이 없고 (Lally 외, 2010),
     // 끊긴 기록을 되살릴 수 있으면 의욕이 덜 꺾인다 (Silverman & Barasch, 2023).
 
-    struct StreakInfo: Equatable {
+    public struct StreakInfo: Equatable {
         /// 이어진 날 수 (쉰 날은 세지 않는다)
-        var days = 0
+        public var days = 0
         /// 최근 7일 안에 쉬는 날을 이미 썼는지
-        var restUsed = false
+        public var restUsed = false
         /// 오늘은 아직 안 했는지
-        var pendingToday = false
+        public var pendingToday = false
+
+        public init(days: Int = 0, restUsed: Bool = false, pendingToday: Bool = false) {
+            self.days = days
+            self.restUsed = restUsed
+            self.pendingToday = pendingToday
+        }
     }
 
     private func studied(_ day: Date) -> Bool {
         (activity[Store.dayKey(day)] ?? 0) > 0
     }
 
-    func streakInfo(now: Date = Date()) -> StreakInfo {
+    public func streakInfo(now: Date = Date()) -> StreakInfo {
         let cal = Calendar.current
         let today = cal.startOfDay(for: now)
         var info = StreakInfo()
@@ -592,7 +644,7 @@ final class Store: ObservableObject {
 
     /// 가장 길게 이어진 연속 학습 (같은 규칙). 앞에서부터 훑다가 일주일 안에 두 번째로 쉬면
     /// 앞의 쉬는 날 다음부터 다시 센다.
-    var longestStreak: Int {
+    public var longestStreak: Int {
         let cal = Calendar.current
         let days = activity.filter { $0.value > 0 }.keys.compactMap { Store.date(fromKey: $0) }
         guard let start = days.min() else { return 0 }
@@ -630,14 +682,14 @@ final class Store: ObservableObject {
         return best
     }
 
-    static func date(fromKey key: String) -> Date? {
+    public static func date(fromKey key: String) -> Date? {
         let parts = key.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
         return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 
-    var reviewedToday: Int { activity[Store.dayKey(Date())] ?? 0 }
+    public var reviewedToday: Int { activity[Store.dayKey(Date())] ?? 0 }
 
     /// 지금 이어지고 있는 연속 학습 일수
-    var streak: Int { streakInfo().days }
+    public var streak: Int { streakInfo().days }
 }

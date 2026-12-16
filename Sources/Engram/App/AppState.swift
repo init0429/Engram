@@ -268,6 +268,22 @@ final class AppState: ObservableObject {
     func existingController(_ id: UUID) -> ReaderController? { controllers[id] }
 
     /// 지금 화면에 열린 문서의 리더 (메뉴 막대의 '문서' 메뉴가 쓴다)
+    /// 지금 보고 있거나 아직 저장하지 않은 필기가 있는 문서 (동기화가 그 PDF 를 바꾸지 않게).
+    /// 다른 문서로 넘어가면 저장하고 쉬므로, 그런 문서는 받아 온 뒤에 다시 연다.
+    var openDocumentIDs: Set<UUID> {
+        var ids = Set(controllers.filter { $0.value.hasUnsavedChanges }.keys)
+        if let active = activeReader { ids.insert(active.docID) }
+        return ids
+    }
+
+    /// 다른 기기에서 고친 PDF 를 받았으면 쉬고 있는 리더를 버려서 다음에 열 때 새 파일을 읽게 한다
+    func dropStaleReaders(_ ids: [UUID]) {
+        for id in ids where activeReader?.docID != id {
+            if controllers[id]?.hasUnsavedChanges == true { continue }
+            controllers[id] = nil
+        }
+    }
+
     var activeReader: ReaderController? {
         if case .document(let id) = selection { return controllers[id] }
         return nil

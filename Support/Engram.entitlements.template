@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- build.sh 가 ENGRAM_TEAM_ID, 번들 ID, ENGRAM_ICLOUD_CONTAINER 로 채운다 -->
+    <key>com.apple.application-identifier</key>
+    <string>__TEAM_ID__.__BUNDLE_ID__</string>
+    <key>com.apple.developer.team-identifier</key>
+    <string>__TEAM_ID__</string>
+    <key>com.apple.developer.icloud-container-identifiers</key>
+    <array>
+        <string>__ICLOUD_CONTAINER__</string>
+    </array>
+    <key>com.apple.developer.icloud-services</key>
+    <array>
+        <string>CloudDocuments</string>
+    </array>
+    <key>com.apple.developer.ubiquity-container-identifiers</key>
+    <array>
+        <string>__ICLOUD_CONTAINER__</string>
+    </array>
+    <key>com.apple.developer.icloud-container-environment</key>
+    <string>__ICLOUD_ENV__</string>
+</dict>
+</plist>

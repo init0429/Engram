@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- 맥 앱과 같은 iCloud 컨테이너를 써야 서로 맞춰진다 (project.yml 의 ENGRAM_ICLOUD_CONTAINER) -->
+    <key>com.apple.developer.icloud-container-identifiers</key>
+    <array>
+        <string>$(ENGRAM_ICLOUD_CONTAINER)</string>
+    </array>
+    <key>com.apple.developer.icloud-services</key>
+    <array>
+        <string>CloudDocuments</string>
+    </array>
+    <key>com.apple.developer.ubiquity-container-identifiers</key>
+    <array>
+        <string>$(ENGRAM_ICLOUD_CONTAINER)</string>
+    </array>
+</dict>
+</plist>

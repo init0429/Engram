@@ -23,7 +23,34 @@ cp "$BIN_DIR/Engram" "$APP/Contents/MacOS/Engram"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 [ -f Support/AppIcon.icns ] && cp Support/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
-codesign --force --sign - "$APP" >/dev/null 2>&1 || echo "  (ad-hoc 서명 생략)"
+# ── 서명 ─────────────────────────────────────────────────────────────
+# 기본: ad-hoc 서명 (iCloud 동기화 꺼짐).
+# iCloud 동기화를 쓰려면 Apple 개발자 계정으로 서명한다 (README 'iCloud 설정'):
+#   ENGRAM_TEAM_ID=ABCDE12345 \
+#   ENGRAM_SIGN_IDENTITY="Apple Development: 이름 (XXXXXXXXXX)" \
+#   ENGRAM_ICLOUD_CONTAINER=iCloud.com.theprofessor.engram \
+#   ENGRAM_PROVISIONING_PROFILE=~/Downloads/Engram_Mac.provisionprofile \
+#   ./build.sh
+if [ -n "${ENGRAM_SIGN_IDENTITY:-}" ] && [ -n "${ENGRAM_ICLOUD_CONTAINER:-}" ]; then
+  : "${ENGRAM_TEAM_ID:?ENGRAM_TEAM_ID 가 필요해요}"
+  : "${ENGRAM_PROVISIONING_PROFILE:?ENGRAM_PROVISIONING_PROFILE 이 필요해요 (iCloud 는 프로비저닝 프로파일이 있어야 켜져요)}"
+  BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")"
+  case "$ENGRAM_SIGN_IDENTITY" in
+    "Developer ID"*) ICLOUD_ENV="Production" ;;
+    *) ICLOUD_ENV="${ENGRAM_ICLOUD_ENV:-Development}" ;;
+  esac
+  /usr/libexec/PlistBuddy -c "Add :EngramICloudContainer string $ENGRAM_ICLOUD_CONTAINER" "$APP/Contents/Info.plist"
+  cp "$ENGRAM_PROVISIONING_PROFILE" "$APP/Contents/embedded.provisionprofile"
+  ENTITLEMENTS="build/Engram.entitlements"
+  sed -e "s/__TEAM_ID__/$ENGRAM_TEAM_ID/g" -e "s/__BUNDLE_ID__/$BUNDLE_ID/g" \
+      -e "s/__ICLOUD_CONTAINER__/$ENGRAM_ICLOUD_CONTAINER/g" -e "s/__ICLOUD_ENV__/$ICLOUD_ENV/g" \
+      Support/Engram.entitlements.template > "$ENTITLEMENTS"
+  codesign --force --options runtime --timestamp=none --entitlements "$ENTITLEMENTS" \
+    --sign "$ENGRAM_SIGN_IDENTITY" "$APP"
+  echo "  서명: $ENGRAM_SIGN_IDENTITY · iCloud: $ENGRAM_ICLOUD_CONTAINER ($ICLOUD_ENV)"
+else
+  codesign --force --sign - "$APP" >/dev/null 2>&1 || echo "  (ad-hoc 서명 생략)"
+fi
 echo "✓ $APP"
 
 if [ "${1:-}" = "--run" ]; then
