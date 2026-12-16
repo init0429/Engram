@@ -27,15 +27,8 @@ final class Store: ObservableObject {
     private let fileURL: URL
     private var saveWork: DispatchWorkItem?
 
-    private struct Snapshot: Codable {
-        var documents: [DocumentRecord]
-        var cards: [Card]
-        var activity: [String: Int]
-        var newIntroduced: [String: Int]?
-        var folders: [Folder]?
-        var reviewLog: [ReviewEvent]?
-        var studySeconds: [String: Double]?
-    }
+    /// 이 앱보다 새 버전이 쓴 파일이면 덮어쓰지 않는다 (새 앱의 데이터를 잃지 않게)
+    private(set) var readOnly = false
 
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -50,24 +43,49 @@ final class Store: ObservableObject {
     private func load() {
         guard let data = try? Data(contentsOf: fileURL) else { return }
         do {
-            let snap = try JSONDecoder().decode(Snapshot.self, from: data)
-            documents = snap.documents
-            cards = snap.cards
-            activity = snap.activity
-            newIntroduced = snap.newIntroduced ?? [:]
-            folders = snap.folders ?? []
-            reviewLog = snap.reviewLog ?? []
-            studySeconds = snap.studySeconds ?? [:]
-            // 예전 버전에서 만든 튜토리얼 문서도 연습 문서로
-            for i in documents.indices where Store.isTutorialPath(documents[i].path) {
-                documents[i].isPractice = true
+            var snap = try JSONDecoder().decode(LibrarySnapshot.self, from: data)
+            var migrated = false
+            if snap.isFromNewerApp {
+                readOnly = true
+                NSLog("Engram: library.json 이 더 새 버전(형식 \(snap.format))에서 저장돼서 읽기만 해요")
+            } else if snap.needsMigration {
+                // 바꾸기 전 파일을 남겨 둔다 (처음 한 번만)
+                let backup = fileURL.deletingLastPathComponent()
+                    .appendingPathComponent("library-format\(snap.format)-backup.json")
+                if !FileManager.default.fileExists(atPath: backup.path) {
+                    try? FileManager.default.copyItem(at: fileURL, to: backup)
+                }
+                let report = snap.migrate(retention: StudySettings.shared.retention)
+                NSLog("Engram: 저장 형식 \(report.from) → \(LibrarySnapshot.currentFormat), 기억 상태 다시 계산 \(report.recomputed)장, 그대로 옮김 \(report.kept)장")
+                migrated = true
             }
-            refreshPractice()
+            apply(snap)
+            if migrated { saveNow() }
         } catch {
             // 손상된 파일은 덮어쓰지 않도록 백업해 둔다
             let backup = fileURL.deletingPathExtension().appendingPathExtension("broken-\(Int(Date().timeIntervalSince1970)).json")
             try? FileManager.default.copyItem(at: fileURL, to: backup)
         }
+    }
+
+    private func apply(_ snap: LibrarySnapshot) {
+        documents = snap.documents
+        cards = snap.cards
+        activity = snap.activity
+        newIntroduced = snap.newIntroduced ?? [:]
+        folders = snap.folders ?? []
+        reviewLog = snap.reviewLog ?? []
+        studySeconds = snap.studySeconds ?? [:]
+        // 예전 버전에서 만든 튜토리얼 문서도 연습 문서로
+        for i in documents.indices where Store.isTutorialPath(documents[i].path) {
+            documents[i].isPractice = true
+        }
+        refreshPractice()
+    }
+
+    var snapshot: LibrarySnapshot {
+        LibrarySnapshot(documents: documents, cards: cards, activity: activity, newIntroduced: newIntroduced,
+                        folders: folders, reviewLog: reviewLog, studySeconds: studySeconds)
     }
 
     func scheduleSave() {
@@ -79,10 +97,9 @@ final class Store: ObservableObject {
 
     func saveNow() {
         saveWork?.cancel()
-        let snap = Snapshot(documents: documents, cards: cards, activity: activity, newIntroduced: newIntroduced,
-                            folders: folders, reviewLog: reviewLog, studySeconds: studySeconds)
+        guard !readOnly else { return }
         do {
-            let data = try JSONEncoder().encode(snap)
+            let data = try JSONEncoder().encode(snapshot)
             try data.write(to: fileURL, options: .atomic)
         } catch {
             NSLog("Engram: 저장 실패 \(error)")

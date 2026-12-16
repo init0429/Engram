@@ -31,9 +31,9 @@ extension Theme {
 }
 
 extension Scheduler {
-    /// 설정의 목표 기억률로 다음 일정을 잡는다
-    static func schedule(_ state: SRSState, _ rating: Rating, now: Date = Date()) -> SRSState {
-        schedule(state, rating, now: now, retention: StudySettings.shared.retention)
+    /// 설정의 목표 기억률로 카드의 다음 일정을 잡는다 (FSRS-6)
+    static func next(_ card: Card, _ rating: Rating, now: Date = Date()) -> SRSState {
+        schedule(card, rating, now: now, retention: StudySettings.shared.retention)
     }
 }
 

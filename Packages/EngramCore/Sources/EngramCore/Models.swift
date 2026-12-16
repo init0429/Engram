@@ -306,9 +306,11 @@ public struct SRSState: Codable, Equatable, Sendable {
     public var reps: Int = 0
     public var lapses: Int = 0
     public var lastReview: Date?
+    /// 익히는 단계·다시 익히는 단계에서 몇 번째 단계인지 (그 밖에는 nil)
+    public var step: Int? = nil
 
     public init(phase: SRSPhase = .new, due: Date = Date(), stability: Double = 0, difficulty: Double = 0,
-                reps: Int = 0, lapses: Int = 0, lastReview: Date? = nil) {
+                reps: Int = 0, lapses: Int = 0, lastReview: Date? = nil, step: Int? = nil) {
         self.phase = phase
         self.due = due
         self.stability = stability
@@ -316,6 +318,7 @@ public struct SRSState: Codable, Equatable, Sendable {
         self.reps = reps
         self.lapses = lapses
         self.lastReview = lastReview
+        self.step = step
     }
 }
 

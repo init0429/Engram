@@ -281,9 +281,10 @@ struct SettingsView: View {
     }
 
     private var retentionHint: String {
-        // 같은 안정도에서 간격은 (R^(-2) - 1) 에 비례 — 90% 기준 상대 비교
-        let base = pow(0.9, -2.0) - 1
-        let cur = pow(study.retention, -2.0) - 1
+        // 같은 안정도에서 간격은 (R^(1/decay) - 1) 에 비례 (FSRS-6) — 90% 기준 상대 비교
+        let decay = FSRS().decay
+        let base = pow(0.9, 1 / decay) - 1
+        let cur = pow(study.retention, 1 / decay) - 1
         let ratio = cur / base
         if abs(ratio - 1) < 0.05 { return "기본값이에요. 대부분 이 정도면 충분해요." }
         if ratio < 1 {

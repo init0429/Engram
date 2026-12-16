@@ -1184,7 +1184,7 @@ final class ReaderController: NSObject, ObservableObject {
         let wasNew = card.srs.phase == .new
         let schedule = !isPractice
         if schedule {
-            card.srs = Scheduler.schedule(card.srs, rating, now: now)
+            card.srs = Scheduler.next(card, rating, now: now)
             store.updateCard(card)
             if wasNew { store.logNewIntroduced(docID: docID, at: now) }
         }

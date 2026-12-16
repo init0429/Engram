@@ -23,7 +23,7 @@ struct SchedulerTests {
     @Test("새 카드를 처음 풀면 오늘 안에 다시 나온다 (쉬움은 바로 며칠 뒤)")
     func firstReviewOfNewCard() {
         for rating in [Rating.again, .hard, .good] {
-            let s = Scheduler.schedule(SRSState(), rating, now: t0)
+            let s = Scheduler.schedule(SRSState(), rating, now: t0, retention: 0.9)
             #expect(s.phase == .learning)
             #expect(s.due > t0 && s.due <= t0.addingTimeInterval(day))
             #expect(s.reps == 1)
@@ -31,14 +31,14 @@ struct SchedulerTests {
             #expect(s.stability > 0)
             #expect((1...10).contains(s.difficulty))
         }
-        let easy = Scheduler.schedule(SRSState(), .easy, now: t0)
+        let easy = Scheduler.schedule(SRSState(), .easy, now: t0, retention: 0.9)
         #expect(easy.phase == .review)
         #expect(easy.due >= t0.addingTimeInterval(day))
     }
 
     @Test("평가가 좋을수록 첫 기억 안정도가 크고 난이도는 낮다")
     func initialStateOrdering() {
-        let states = Rating.allCases.map { Scheduler.schedule(SRSState(), $0, now: t0) }
+        let states = Rating.allCases.map { Scheduler.schedule(SRSState(), $0, now: t0, retention: 0.9) }
         for (a, b) in zip(states, states.dropFirst()) {
             #expect(a.stability < b.stability)
             #expect(a.difficulty >= b.difficulty)
@@ -47,10 +47,10 @@ struct SchedulerTests {
 
     @Test("익히는 중에 '보통'을 고르면 복습 단계로 넘어간다")
     func graduatesFromLearning() {
-        var s = Scheduler.schedule(SRSState(), .good, now: t0)
+        var s = Scheduler.schedule(SRSState(), .good, now: t0, retention: 0.9)
         var now = s.due
         for _ in 0..<3 where s.phase == .learning {
-            s = Scheduler.schedule(s, .good, now: now)
+            s = Scheduler.schedule(s, .good, now: now, retention: 0.9)
             now = s.due
         }
         #expect(s.phase == .review)
@@ -60,7 +60,7 @@ struct SchedulerTests {
     @Test("복습 카드를 잊으면 다시 익히는 중으로, 잊은 횟수가 늘고 안정도는 줄어든다")
     func lapse() {
         let reviewState = makeCard(due: t0).srs
-        let s = Scheduler.schedule(reviewState, .again, now: t0)
+        let s = Scheduler.schedule(reviewState, .again, now: t0, retention: 0.9)
         #expect(s.phase == .relearning)
         #expect(s.lapses == reviewState.lapses + 1)
         #expect(s.stability < reviewState.stability)
@@ -70,9 +70,9 @@ struct SchedulerTests {
     @Test("제때 맞히면 간격이 늘어나고, 쉬움일수록 더 늘어난다")
     func successfulReviewGrowsInterval() {
         let reviewState = makeCard(due: t0).srs
-        let hard = Scheduler.schedule(reviewState, .hard, now: t0)
-        let good = Scheduler.schedule(reviewState, .good, now: t0)
-        let easy = Scheduler.schedule(reviewState, .easy, now: t0)
+        let hard = Scheduler.schedule(reviewState, .hard, now: t0, retention: 0.9)
+        let good = Scheduler.schedule(reviewState, .good, now: t0, retention: 0.9)
+        let easy = Scheduler.schedule(reviewState, .easy, now: t0, retention: 0.9)
         #expect(good.stability > reviewState.stability)
         #expect(hard.due <= good.due)
         #expect(good.due < easy.due)

@@ -381,7 +381,7 @@ struct ReviewView: View {
             }
         } else {
             let wasNew = card.srs.phase == .new
-            card.srs = Scheduler.schedule(card.srs, rating, now: now)
+            card.srs = Scheduler.next(card, rating, now: now)
             store.updateCard(card)
             if wasNew {
                 store.logNewIntroduced(docID: card.docID, at: now)
@@ -1034,7 +1034,7 @@ struct ReviewView: View {
         let ratings: [Rating] = two ? [.again, .good] : Rating.allCases
         HStack(spacing: 10) {
             ForEach(ratings) { r in
-                let next = Scheduler.schedule(card.srs, r, now: now)
+                let next = Scheduler.next(card, r, now: now)
                 let hint = cram ? (r == .again ? "곧 다시" : "통과") : Scheduler.label(from: now, to: next.due)
                 let key: KeyEquivalent = two ? (r == .again ? KeyEquivalent("1") : KeyEquivalent("2")) : r.key
                 Button {
