@@ -28,8 +28,6 @@
     <true/>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
-    <key>NSAppleEventsUsageDescription</key>
-    <string>Keynote, Pages, Numbers 파일을 PDF로 바꿀 때 그 앱에 변환을 부탁해요.</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
@@ -57,7 +55,6 @@
                 <string>com.microsoft.powerpoint.ppt</string>
                 <string>org.openxmlformats.spreadsheetml.sheet</string>
                 <string>com.microsoft.excel.xls</string>
-                <string>com.apple.keynote.key</string>
             </array>
         </dict>
         <dict>

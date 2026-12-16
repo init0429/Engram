@@ -89,6 +89,7 @@ struct ReaderView: View {
     private var banners: some View {
         if controller.sourceChanged {
             SourceChangedBanner(
+                exportsAsPDF: Store.shared.document(controller.docID)?.importKind == .iwork,
                 onReimport: {
                     if let record = Store.shared.document(controller.docID) { app.reimport(record) }
                 },
@@ -363,6 +364,8 @@ struct ReaderView: View {
 }
 
 struct SourceChangedBanner: View {
+    /// Keynote·Pages·Numbers 원본: 다시 가져오지 않고 PDF 로 내보내라고 안내한다
+    var exportsAsPDF = false
     let onReimport: () -> Void
     let onDismiss: () -> Void
 
@@ -370,10 +373,12 @@ struct SourceChangedBanner: View {
         HStack(spacing: 10) {
             Image(systemName: "arrow.triangle.2.circlepath")
                 .foregroundStyle(Color.accentColor)
-            Text("원본 파일이 바뀌었어요. 다시 가져오면 필기는 같은 페이지로 옮겨져요.")
+            Text(exportsAsPDF
+                 ? "원본 파일이 바뀌었어요. 원래 앱에서 PDF로 다시 내보낸 다음 열어 주세요."
+                 : "원본 파일이 바뀌었어요. 다시 가져오면 필기는 같은 페이지로 옮겨져요.")
                 .font(.callout)
             Spacer()
-            Button("다시 가져오기", action: onReimport)
+            Button(exportsAsPDF ? "방법 보기" : "다시 가져오기", action: onReimport)
                 .controlSize(.small)
             Button(action: onDismiss) {
                 Image(systemName: "xmark")

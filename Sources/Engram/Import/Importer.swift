@@ -96,10 +96,8 @@ enum Importer {
             return try await External.convertWithLibreOffice(url)
 
         case .iwork:
-            progress("\(group.title) 변환 중… (조금 걸려요)")
-            if let doc = try? await External.convertWithIWork(url) { return doc }
-            if External.libreOffice != nil, let doc = try? await External.convertWithLibreOffice(url) { return doc }
-            throw ImportError.needsApp(External.iWorkApp(for: url)?.name ?? "iWork")
+            // 다른 앱을 원격으로 조종해 바꾸던 경로(v0.7)는 뺐다. 그 앱에서 PDF 로 내보내면 모양도 가장 정확하다.
+            throw ImportError.exportFromIWork(ImportKind.iWorkAppName(for: url) ?? "Keynote·Pages·Numbers")
         }
     }
 

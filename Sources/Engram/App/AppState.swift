@@ -64,7 +64,9 @@ final class AppState: ObservableObject {
     }
 
     func open(urls: [URL]) {
-        let supported = urls.filter { Importer.isSupported($0) }
+        // Keynote·Pages·Numbers 는 바꾸지 않고 PDF 로 내보내라고 안내한다
+        let iWork = urls.filter { ImportKind.of($0) == .iwork }
+        let supported = urls.filter { Importer.isSupported($0) && ImportKind.of($0) != .iwork }
         let unsupported = urls.filter { !Importer.isSupported($0) }
 
         var last: DocumentRecord?
@@ -79,6 +81,33 @@ final class AppState: ObservableObject {
         }
         if !unsupported.isEmpty {
             DispatchQueue.main.async { self.showUnsupported(unsupported) }
+        }
+        if !iWork.isEmpty {
+            DispatchQueue.main.async { self.showExportAsPDF(iWork) }
+        }
+    }
+
+    /// Keynote·Pages·Numbers 파일: 그 앱에서 PDF 로 내보내는 방법을 알려 주고, 원하면 그 앱에서 연다
+    private func showExportAsPDF(_ urls: [URL]) {
+        let apps = Array(Set(urls.compactMap(ImportKind.iWorkAppName(for:)))).sorted()
+        let appList = apps.joined(separator: ", ")
+        let alert = NSAlert()
+        alert.messageText = "\(appList) 파일은 PDF로 내보낸 다음 열어 주세요"
+        let names = urls.prefix(5).map(\.lastPathComponent).joined(separator: ", ")
+        let more = urls.count > 5 ? " 외 \(urls.count - 5)개" : ""
+        alert.informativeText = """
+        \(names)\(more)
+
+        1. \(appList)에서 파일을 열어요.
+        2. 메뉴 막대에서 파일 > 내보내기 > PDF…를 골라 저장해요.
+        3. 저장한 PDF를 Engram으로 끌어다 놓거나 ⌘O로 열어요.
+
+        필기와 카드는 PDF에 저장돼요. 원본을 고쳤으면 다시 PDF로 내보내서 열면 돼요.
+        """
+        alert.addButton(withTitle: apps.count == 1 ? "\(appList)에서 열기" : "원래 앱에서 열기")
+        alert.addButton(withTitle: "닫기")
+        if alert.runModal() == .alertFirstButtonReturn {
+            for url in urls { NSWorkspace.shared.open(url) }
         }
     }
 
@@ -117,6 +146,16 @@ final class AppState: ObservableObject {
     func reimport(_ doc: DocumentRecord, confirm: Bool = true) {
         guard importStatus == nil else {
             NSSound.beep()
+            return
+        }
+        // 예전 버전에서 Keynote·Pages·Numbers 를 바꿔 둔 문서: 이제는 그 앱에서 PDF 로 내보내야 한다
+        if doc.importKind == .iwork {
+            let urls = store.sourceURLs(for: doc)
+            if urls.isEmpty {
+                showImportErrors([(doc.title, ImportError.sourceMissing)])
+            } else {
+                showExportAsPDF(urls)
+            }
             return
         }
         if confirm {

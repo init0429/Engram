@@ -320,7 +320,7 @@ struct SettingsView: View {
             Section {
                 ForEach(ImportKind.allCases, id: \.self) { kind in
                     LabeledContent {
-                        Text(extensionSummary(kind))
+                        Text(kind.convertible ? extensionSummary(kind) : "그 앱에서 PDF로 내보내서 열어요")
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.trailing)
                     } label: {

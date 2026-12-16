@@ -1,7 +1,7 @@
 import AppKit
 import PDFKit
 
-/// 다른 프로그램을 빌려서 변환하는 경우 (LibreOffice, Keynote·Pages·Numbers, 압축 풀기)
+/// 다른 프로그램을 빌려서 변환하는 경우 (LibreOffice, 압축 풀기)
 enum External {
     static func scratchDirectory() throws -> URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -74,45 +74,6 @@ enum External {
         guard let data = try? Data(contentsOf: output), let doc = PDFDocument(data: data), doc.pageCount > 0 else {
             let detail = result.output.split(separator: "\n").suffix(2).joined(separator: " ")
             throw ImportError.failed(detail.isEmpty ? "LibreOffice가 PDF를 만들지 못했어요." : "LibreOffice: \(detail)")
-        }
-        return doc
-    }
-
-    // MARK: Keynote · Pages · Numbers
-
-    static func iWorkApp(for url: URL) -> (name: String, bundleID: String)? {
-        switch url.pathExtension.lowercased() {
-        case "key": return ("Keynote", "com.apple.iWork.Keynote")
-        case "pages": return ("Pages", "com.apple.iWork.Pages")
-        case "numbers": return ("Numbers", "com.apple.iWork.Numbers")
-        default: return nil
-        }
-    }
-
-    static func convertWithIWork(_ source: URL) async throws -> PDFDocument {
-        guard let app = iWorkApp(for: source) else { throw ImportError.unreadable(source.lastPathComponent) }
-        guard NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.bundleID) != nil else {
-            throw ImportError.needsApp(app.name)
-        }
-        let work = try scratchDirectory()
-        defer { try? FileManager.default.removeItem(at: work) }
-        let output = work.appendingPathComponent("export.pdf")
-
-        func quoted(_ s: String) -> String {
-            s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        }
-        let script = """
-        with timeout of 300 seconds
-            tell application "\(app.name)"
-                set theDoc to open (POSIX file "\(quoted(source.path))")
-                export theDoc to (POSIX file "\(quoted(output.path))") as PDF
-                close theDoc saving no
-            end tell
-        end timeout
-        """
-        _ = try await run(URL(fileURLWithPath: "/usr/bin/osascript"), ["-e", script], timeout: 320)
-        guard let data = try? Data(contentsOf: output), let doc = PDFDocument(data: data), doc.pageCount > 0 else {
-            throw ImportError.needsApp(app.name)
         }
         return doc
     }
