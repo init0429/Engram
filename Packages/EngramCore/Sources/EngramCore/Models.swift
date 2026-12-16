@@ -411,11 +411,14 @@ public struct Card: Codable, Identifiable, Equatable, Sendable {
     public var rubric: [String]? = nil
     /// 순서 카드 (v0.11): 맞는 순서의 단계. 종류는 질문, answer 는 단계를 줄마다 적은 것.
     public var steps: [String]? = nil
+    /// 그려서 떠올리기 (v0.11): 가리개 카드에서 무엇을 그릴지 안내. 있으면 iPad 복습에서 그려 보기를 먼저 권한다.
+    public var sketch: String? = nil
 
     public init(id: UUID, docID: UUID, page: Int, kind: CardKind, mark: Mark? = nil,
                 prompt: String, answer: String, rect: CGRect? = nil, createdAt: Date = Date(),
                 srs: SRSState = SRSState(), suspended: Bool? = nil, note: String? = nil,
-                problem: ProblemSpec? = nil, rubric: [String]? = nil, steps: [String]? = nil) {
+                problem: ProblemSpec? = nil, rubric: [String]? = nil, steps: [String]? = nil,
+                sketch: String? = nil) {
         self.id = id
         self.docID = docID
         self.page = page
@@ -431,6 +434,7 @@ public struct Card: Codable, Identifiable, Equatable, Sendable {
         self.problem = problem
         self.rubric = rubric
         self.steps = steps
+        self.sketch = sketch
     }
 
     /// 화면에서 다루는 카드 모양. 종류(kind)에 v0.11 의 선택 필드를 더해 정한다.

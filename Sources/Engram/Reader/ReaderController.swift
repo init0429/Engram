@@ -234,6 +234,15 @@ final class ReaderController: NSObject, ObservableObject {
     @Published var showingSuggestions = false
     /// 후보 창에서 고른 것 (창을 닫았다 열어도 남는다)
     @Published var suggestionPicks: Set<String> = []
+    /// AI 도우미가 낸 후보 (nil = 아직 안 찾음)
+    @Published var aiCandidates: [AssistantCandidate]?
+    @Published var aiLoading = false
+    @Published var aiProgress = 0.0
+    /// 찾기를 마친 뒤 알릴 말 (어디서 찾았는지, 쓴 비용, 규칙으로 돌아간 까닭)
+    @Published var aiNote: String?
+    @Published var aiError: String?
+    @Published var aiPicks: Set<String> = []
+    private var aiTask: Task<Void, Never>?
 
     private var recallRated: Set<UUID> = []
     private var recallClock = Date()
@@ -749,6 +758,135 @@ final class ReaderController: NSObject, ObservableObject {
         suggestionPicks.subtract(made)
         guard !cards.isEmpty else { return 0 }
         insert(items, cards: cards, action: "카드 후보")
+        showCoach(.suggestionsAdded(cards.count), force: true)
+        return cards.count
+    }
+
+    // MARK: - AI 후보
+
+    /// AI 도우미로 후보를 찾는다. Claude 는 설정에서 키·나이·동의를 마쳤을 때만 쓰고, 아니면 기기 안 AI → 규칙.
+    func findWithAssistant() {
+        guard !aiLoading else { return }
+        flush()
+        let study = StudySettings.shared
+        if let blocker = study.claudeBlocker {
+            aiError = blocker
+            return
+        }
+        aiLoading = true
+        aiProgress = 0
+        aiError = nil
+        aiNote = nil
+        let url = self.url
+        let expected = document.pageCount
+        let skip = Set((0..<expected).filter { isNotePage($0) })
+        let existing = Set(store.cards(docID: docID).map(\.answer))
+        let assistant = study.assistant()
+        let model = study.claudeModel
+        let ruleTerms = Set((suggestions ?? []).map(\.term))
+        aiTask = Task { @MainActor [weak self] in
+            let pages = await Task.detached(priority: .utility) {
+                SuggestionExtractor.pages(url: url, expectedPages: expected, skip: skip)
+            }.value
+            guard let self else { return }
+            guard let pages, !pages.isEmpty else {
+                self.aiLoading = false
+                self.aiError = pages == nil ? "문서를 다시 읽지 못했어요. 저장한 뒤 다시 해 주세요." : "글자가 있는 쪽이 없어요."
+                return
+            }
+            do {
+                let run = try await AssistantRouter.suggest(using: assistant, pages: pages, existing: existing) { p in
+                    Task { @MainActor [weak self] in self?.aiProgress = p }
+                }
+                var found = run.value
+                if run.source == .rules {
+                    // 규칙으로 돌아왔으면 '규칙' 탭에 이미 있는 것은 빼고 보여 준다
+                    found.removeAll { ruleTerms.contains($0.term) }
+                }
+                self.aiCandidates = found
+                self.aiNote = Self.assistantNote(run, model: model)
+            } catch is CancellationError {
+            } catch {
+                self.aiError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+            self.aiLoading = false
+        }
+    }
+
+    /// Claude 로 보내기 전에 보여 줄 비용 어림. 앞쪽 몇 쪽의 글자 수로 문서 전체를 어림한다.
+    func assistantEstimate() -> AssistantCost.Estimate? {
+        let indices = (0..<document.pageCount).filter { !isNotePage($0) }
+        guard !indices.isEmpty else { return nil }
+        let sample = indices.prefix(12).compactMap { document.page(at: $0)?.string }
+        guard !sample.isEmpty else { return nil }
+        let pages = indices.enumerated().map { i, page in
+            TermSuggester.PageText(page: page, text: sample[i % sample.count])
+        }
+        return AssistantCost.estimate(pages, model: StudySettings.shared.claudeModel)
+    }
+
+    func cancelAssistant() {
+        aiTask?.cancel()
+        aiTask = nil
+        aiLoading = false
+    }
+
+    static func assistantNote(_ run: AssistantRun<[AssistantCandidate]>, model: AssistantModel) -> String {
+        var parts: [String] = []
+        if let reason = run.fallback {
+            parts.append("\(reason.errorDescription ?? "AI를 쓸 수 없어요.") 그래서 규칙으로 찾았어요.")
+        } else {
+            parts.append("\(run.source.label)\(run.source == .claude ? " \(model.label)" : "")로 찾았어요.")
+        }
+        if run.skipped > 0 { parts.append("\(run.skipped)묶음은 모델이 답하지 않아 건너뛰었어요.") }
+        if let usage = run.usage, run.source == .claude {
+            parts.append("쓴 비용 약 \(AssistantCost.label(usage.dollars(model))) (입력 \(usage.inputTokens)·출력 \(usage.outputTokens)토큰).")
+        }
+        return parts.joined(separator: " ")
+    }
+
+    /// 고른 AI 후보로 카드를 만든다. 빈칸은 직접 칠한 것처럼 형광펜과 빈칸 카드, 응용 질문은 근거 문장 옆 질문 칩. 한 번에 되돌린다.
+    @discardableResult
+    func addAssistantCards(_ picks: [AssistantCandidate]) -> Int {
+        var items: [Placed] = []
+        var cards: [Card] = []
+        for c in picks {
+            switch c.kind {
+            case .cloze:
+                guard let s = c.suggestion, let sel = locate(s) else { continue }
+                let gid = UUID()
+                let made = highlightAnnotations(for: sel, mark: s.mark, id: gid)
+                guard let page = made.page, !made.items.isEmpty else { continue }
+                items += made.items
+                cards.append(Card(id: gid, docID: docID, page: pageIndex(page), kind: .cloze, mark: s.mark,
+                                  prompt: s.sentence, answer: s.term, rect: made.rect))
+            case .question:
+                guard let page = document.page(at: c.page) else { continue }
+                // 근거 문장 오른쪽 위에 붙인다 (못 찾으면 쪽 위 여백)
+                let box = page.bounds(for: .mediaBox)
+                var anchor = CGPoint(x: box.maxX - 40, y: box.maxY - 40)
+                if let text = page.string,
+                   let r = TermSuggester.locate(term: c.quote, sentence: c.quote, in: text, anywhere: true),
+                   let bounds = page.selection(for: r)?.bounds(for: page), !bounds.isNull {
+                    anchor = CGPoint(x: bounds.maxX + 6, y: bounds.maxY)
+                }
+                let gid = UUID()
+                let r = chipRect(question: c.question, anchor: anchor, on: page)
+                let ann = PDFAnnotation(bounds: r, forType: .text, withProperties: nil)
+                ann.contents = Self.noteContents(c.question, c.answer)
+                ann.color = QuestionChip.cardTint
+                ann.iconType = .help
+                ann.userName = EngramTag(kind: .question, mark: nil, id: gid).string
+                items.append((ann, page))
+                cards.append(Card(id: gid, docID: docID, page: c.page, kind: .question, mark: nil,
+                                  prompt: c.question, answer: c.answer, rect: r))
+            }
+        }
+        let made = Set(picks.map(\.id))
+        aiCandidates?.removeAll { made.contains($0.id) }
+        aiPicks.subtract(made)
+        guard !cards.isEmpty else { return 0 }
+        insert(items, cards: cards, action: "AI 후보")
         showCoach(.suggestionsAdded(cards.count), force: true)
         return cards.count
     }
@@ -1708,6 +1846,7 @@ final class ReaderController: NSObject, ObservableObject {
         checkPageText()
         // 글자가 새로 생겼으니 카드 후보도 다시 찾는다
         suggestions = nil
+        aiCandidates = nil
         objectWillChange.send()
     }
 

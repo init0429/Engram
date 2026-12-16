@@ -9,12 +9,15 @@ public struct CardSuggestion: Identifiable, Equatable, Hashable, Sendable {
         case emphasis
         /// "미토콘드리아(mitochondria)" 처럼 풀이를 붙인 용어
         case gloss
+        /// AI 도우미가 원문 문장에서 고른 말
+        case assistant
 
         public var label: String {
             switch self {
             case .definition: return "정의"
             case .emphasis: return "강조"
             case .gloss: return "용어"
+            case .assistant: return "AI"
             }
         }
     }

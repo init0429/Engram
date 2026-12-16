@@ -26,6 +26,9 @@ struct SettingsView: View {
             planTab
                 .tabItem { Label("계획", systemImage: "calendar.badge.clock") }
                 .tag("plan")
+            AssistantSettingsTab(study: study)
+                .tabItem { Label("AI", systemImage: "sparkles") }
+                .tag("ai")
             writingTab
                 .tabItem { Label("필기", systemImage: "pencil.tip") }
                 .tag("writing")

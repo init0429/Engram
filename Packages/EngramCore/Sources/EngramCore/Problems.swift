@@ -233,7 +233,7 @@ public enum ProblemReview {
         return out
     }
 
-    /// 두 번 넘게 틀린 문제 (많이 틀린 것부터, 같으면 최근에 만든 것부터)
+    /// 두 번 이상 틀린 문제 (많이 틀린 것부터, 같으면 최근에 만든 것부터)
     public static func repeatedMisses(cards: [Card], log: [ReviewEvent], minimum: Int = 2) -> [Card] {
         let counts = missCounts(cards: cards, log: log)
         return cards

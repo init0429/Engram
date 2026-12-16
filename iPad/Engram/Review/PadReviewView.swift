@@ -17,6 +17,8 @@ struct PadReviewView: View {
     @State private var reviewed = 0
     @State private var drawing = PKDrawing()
     @State private var started = false
+    /// 그려서 떠올리는 중인 카드
+    @State private var sketching: Card?
 
     private var current: Card? { queue.first.flatMap { store.card(id: $0) } }
 
@@ -31,6 +33,12 @@ struct PadReviewView: View {
         .navigationTitle("복습")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if !started { rebuild() } }
+        .fullScreenCover(item: $sketching) { card in
+            SketchRecallView(card: card, onFinish: {
+                sketching = nil
+                reveal()
+            }, onCancel: { sketching = nil })
+        }
     }
 
     private func rebuild() {
@@ -134,6 +142,37 @@ struct PadReviewView: View {
         case .occlusion:
             PageSnippet(card: card, masked: !revealed)
                 .frame(maxHeight: 360)
+            if !revealed, SketchRegion.canSketch(card) {
+                sketchPrompt(card)
+            }
+        }
+    }
+
+    /// 그림을 가린 카드: 기억해서 그려 보기를 권한다 (안내가 있는 카드는 더 앞세운다)
+    @ViewBuilder
+    private func sketchPrompt(_ card: Card) -> some View {
+        let guided = card.sketch?.isEmpty == false
+        VStack(alignment: .leading, spacing: 6) {
+            if guided, let guide = card.sketch {
+                Label(guide, systemImage: "pencil.and.scribble")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if guided {
+                Button {
+                    sketching = card
+                } label: {
+                    Label("그려서 떠올리기", systemImage: "pencil.and.scribble")
+                }
+                .buttonStyle(.borderedProminent)
+            } else {
+                Button {
+                    sketching = card
+                } label: {
+                    Label("그려서 떠올리기", systemImage: "pencil.and.scribble")
+                }
+                .buttonStyle(.bordered)
+            }
         }
     }
 
@@ -316,16 +355,13 @@ struct PageSnippet: View {
     }
 
     private func render() -> UIImage? {
-        let store = Store.shared
-        guard let doc = store.document(card.docID), let url = store.resolvedURL(for: doc),
-              let data = CloudSync.coordinatedRead(url), let pdf = PDFDocument(data: data),
-              let page = pdf.page(at: pageIndex ?? card.page) else { return nil }
+        guard let page = Self.page(card.docID, index: pageIndex ?? card.page) else { return nil }
         let box = page.bounds(for: .cropBox)
         // 카드 주변만 (없으면 페이지 위쪽)
         var area = box
         if let r = rect ?? card.rect, !r.isNull {
             if tight {
-                area = r.insetBy(dx: -10, dy: -10).intersection(box)
+                area = SketchRegion.area(card: r, page: box)
             } else {
                 area = r.insetBy(dx: -max(160, box.width * 0.2), dy: -90).intersection(box)
                 area.origin.x = box.minX
@@ -333,6 +369,20 @@ struct PageSnippet: View {
             }
             if area.isNull || area.width < 4 || area.height < 4 { area = box }
         }
+        let mask = masked && card.kind == .occlusion && card.problem == nil ? card.rect : nil
+        return Self.render(page, area: area, mask: mask)
+    }
+
+    /// 문서의 한 쪽 (iCloud 사본을 조정해서 읽는다)
+    static func page(_ docID: UUID, index: Int) -> PDFPage? {
+        let store = Store.shared
+        guard let doc = store.document(docID), let url = store.resolvedURL(for: doc),
+              let data = CloudSync.coordinatedRead(url), let pdf = PDFDocument(data: data) else { return nil }
+        return pdf.page(at: index)
+    }
+
+    /// 쪽의 area 부분을 그림으로. mask 가 있으면 그 자리를 가리개 색으로 덮는다.
+    static func render(_ page: PDFPage, area: CGRect, mask: CGRect?) -> UIImage? {
         let scale: CGFloat = 2
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: area.width * scale, height: area.height * scale))
         return renderer.image { ctx in
@@ -344,9 +394,9 @@ struct PageSnippet: View {
             cg.scaleBy(x: scale, y: -scale)
             cg.translateBy(x: -area.minX, y: -area.minY)
             page.draw(with: .cropBox, to: cg)
-            if masked, card.kind == .occlusion, card.problem == nil, let r = card.rect {
+            if let mask {
                 cg.setFillColor(PlatformColor(ThemeColors.occlusion).cgColor)
-                cg.fill(r)
+                cg.fill(mask)
             }
             cg.restoreGState()
         }

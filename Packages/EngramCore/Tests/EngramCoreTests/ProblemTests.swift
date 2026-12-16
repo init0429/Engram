@@ -67,7 +67,7 @@ struct ProblemTests {
         #expect(SequenceCheck.suggestedRating(steps, solution: steps) == .good)
     }
 
-    @Test("틀린 문제 모음: 두 번 넘게 틀린 문제만, 먼저 떠올리기와 다른 카드는 빼고")
+    @Test("틀린 문제 모음: 두 번 이상 틀린 문제만, 먼저 떠올리기와 다른 카드는 빼고")
     func repeatedMisses() {
         let a = problem("함수"), b = problem("확률"), plain = makeCard(doc: doc)
         func miss(_ c: Card, _ t: Double, kind: ReviewKind = .review, reason: MistakeReason? = nil) -> ReviewEvent {

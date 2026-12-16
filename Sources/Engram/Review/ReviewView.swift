@@ -593,13 +593,7 @@ struct ReviewView: View {
                         badge("\(m)분", .blue, help: "\(m)분이 지나면 지금 카드까지만 풀고 끝나요")
                     }
                     if let card = shown, let s = subject(card) {
-                        Label(s.label, systemImage: s.symbol)
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(s.color.opacity(0.15)))
-                            .foregroundStyle(s.color)
-                            .help(s.steps.joined(separator: " → ") + "\n순서: " + s.order.label)
+                        subjectBadge(s)
                     }
                 }
                 Text(started && !timeUp ? progressText(left) : " ")
@@ -832,13 +826,22 @@ struct ReviewView: View {
 
         default:
             if let img = PageImageCache.shared.image(for: card, masked: !showsBack) {
-                Image(nsImage: img)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(maxHeight: 460)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+                VStack(spacing: 10) {
+                    if !showsBack, SketchRegion.canSketch(card), let guide = card.sketch, !guide.isEmpty {
+                        // 맥에는 펜슬이 없으니 종이에 그려 보게 한다 (iPad 에서는 그림판으로 겹쳐 볼 수 있다)
+                        Label("종이에 그려 보고 정답과 견줘 보세요: \(guide)", systemImage: "pencil.and.scribble")
+                            .font(.callout)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Image(nsImage: img)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(maxHeight: 460)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+                }
             } else {
                 ContentUnavailableView("원본 PDF를 찾을 수 없어요", systemImage: "doc.questionmark",
                                        description: Text("파일을 옮겼다면 라이브러리에서 다시 연결해 주세요."))
@@ -1023,6 +1026,10 @@ struct ReviewView: View {
             case .none:
                 EmptyView()
             }
+            if wantsFeedback(card, st) {
+                AnswerFeedbackBox(question: card.prompt, answer: feedbackAnswer(card), attempt: typed)
+                    .id(card.id)
+            }
             if card.hasNote, let note = card.note {
                 NoteBox(title: "지난번에 남긴 설명", text: note)
             }
@@ -1035,6 +1042,36 @@ struct ReviewView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    /// 설명형 답을 직접 써 봤을 때만 빠진 점을 짚어 준다 (빈칸·외국어 낱말은 글자 비교로 충분하다)
+    private func wantsFeedback(_ card: Card, _ st: ReviewStyle) -> Bool {
+        guard card.kind != .cloze, card.problem == nil, subject(card) != .language else { return false }
+        guard typed.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2 else { return false }
+        switch st.input {
+        case .essay: return true
+        case .line, .code: return expected(card).count >= 8
+        case .parsons, .none: return false
+        }
+    }
+
+    private func feedbackAnswer(_ card: Card) -> String {
+        let rubric = card.rubric ?? []
+        return rubric.isEmpty ? expected(card) : expected(card) + "\n채점 기준: " + rubric.joined(separator: ", ")
+    }
+
+    /// 위쪽 과목 표시
+    private func subjectBadge(_ s: StudySubject) -> some View {
+        let steps: String = s.steps.joined(separator: " → ")
+        let help: String = steps + "\n순서: " + s.order.label
+        let tint: Color = s.color
+        return Label(s.label, systemImage: s.symbol)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(tint.opacity(0.15)))
+            .foregroundStyle(tint)
+            .help(help)
     }
 
     // MARK: 아래 버튼
@@ -1241,7 +1278,7 @@ struct ReviewView: View {
                 }
             }
             if problemResult != true, keyHints {
-                Text("틀린 문제는 잊을 때쯤 다시 나와요. 두 번 넘게 틀리면 카드 보관함의 '틀린 문제'에 모여요.")
+                Text("틀린 문제는 잊을 때쯤 다시 나와요. 두 번 이상 틀리면 카드 보관함의 '틀린 문제'에 모여요.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

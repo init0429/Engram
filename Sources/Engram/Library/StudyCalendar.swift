@@ -243,7 +243,7 @@ struct DayDetail: View {
         let count = store.activity[key] ?? 0
         let seconds = store.studySeconds[key] ?? 0
         let wrong = events.filter { $0.rating == Rating.again.rawValue }
-        let correctRate = events.isEmpty ? nil : Double(events.count - wrong.count) / Double(events.count)
+        let correctRate: Double? = events.isEmpty ? nil : Double(events.count - wrong.count) / Double(events.count)
         let thinking = events.reduce(0.0) { $0 + $1.seconds }
         let cardIDs = unique(events.map(\.cardID)).filter { store.card(id: $0) != nil }
         let wrongIDs = unique(wrong.map(\.cardID)).filter { store.card(id: $0) != nil }

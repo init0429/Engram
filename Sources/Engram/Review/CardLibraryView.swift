@@ -184,7 +184,7 @@ struct CardLibraryView: View {
 }
 
 extension CardLibraryView {
-    /// 두 번 넘게 틀린 문제: 일정과 상관없이 다시 풀기, 틀린 이유 모아 보기
+    /// 두 번 이상 틀린 문제: 일정과 상관없이 다시 풀기, 틀린 이유 모아 보기
     @ViewBuilder
     var missedBar: some View {
         let missed = ProblemReview.repeatedMisses(cards: store.realCards.filter {
@@ -193,7 +193,7 @@ extension CardLibraryView {
         let reasons = ProblemReview.reasonCounts(store.reviewLog, cardIDs: Set(missed.map(\.id)))
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("두 번 넘게 틀린 문제 \(missed.count)개").font(.callout.weight(.semibold))
+                Text("두 번 이상 틀린 문제 \(missed.count)개").font(.callout.weight(.semibold))
                 if !reasons.isEmpty {
                     Text(MistakeReason.allCases.compactMap { r in
                         reasons[r].map { "\(r.label) \($0)" }
@@ -460,6 +460,7 @@ struct CardEditSheet: View {
     @State private var problem: ProblemDraft
     @State private var rubricText: String
     @State private var stepsText: String
+    @State private var sketchText: String
 
     init(card: Card) {
         self.card = card
@@ -469,6 +470,7 @@ struct CardEditSheet: View {
         _problem = State(initialValue: ProblemDraft(card: card))
         _rubricText = State(initialValue: (card.rubric ?? []).joined(separator: "\n"))
         _stepsText = State(initialValue: (card.steps ?? []).joined(separator: "\n"))
+        _sketchText = State(initialValue: card.sketch ?? "")
     }
 
     private var steps: [String] { SequenceCheck.steps(from: stepsText) }
@@ -507,6 +509,14 @@ struct CardEditSheet: View {
             }
         default:
             app.editCard(card, prompt: prompt, answer: answer)
+        }
+        if SketchRegion.canSketch(card), var latest = store.card(id: card.id) {
+            let guide = sketchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let value: String? = guide.isEmpty ? nil : guide
+            if latest.sketch != value {
+                latest.sketch = value
+                store.updateCard(latest)
+            }
         }
         store.setNote(card.id, note)
     }
@@ -563,6 +573,13 @@ struct CardEditSheet: View {
                     field("채점 기준 (한 줄에 하나, 다른 표현은 / 로)") {
                         TextEditor(text: $rubricText).frame(height: 80)
                     }
+                }
+            }
+
+            if SketchRegion.canSketch(card) {
+                field("그려서 떠올리기 안내 (iPad 복습에서 그림판을 먼저 권해요)") {
+                    TextField("", text: $sketchText, prompt: Text("예: 세포 소기관의 위치와 이름"))
+                        .textFieldStyle(.roundedBorder)
                 }
             }
 

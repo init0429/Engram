@@ -90,6 +90,17 @@ public final class StudySettings: ObservableObject {
     /// 끄면 모든 문서가 과목 없는 기본 흐름(떠올리기 → 정답 → 평가)으로 풀린다. 정해 둔 과목은 지우지 않는다.
     @Published public var subjectStages: Bool { didSet { defaults.set(subjectStages, forKey: "study.subjectStages") } }
 
+    // MARK: AI 도우미
+
+    /// 카드 후보와 답 비교에 쓸 도우미. 기본은 기기 안 AI (쓸 수 없으면 규칙).
+    @Published public var aiChoice: AssistantChoice { didSet { defaults.set(aiChoice.rawValue, forKey: "ai.choice") } }
+    /// Claude 모델
+    @Published public var claudeModel: AssistantModel { didSet { defaults.set(claudeModel.rawValue, forKey: "ai.claudeModel") } }
+    /// 문서 글자를 Claude 로 보낸다는 안내를 보고 동의했는지 (처음 한 번)
+    @Published public var claudeConsent: Bool { didSet { defaults.set(claudeConsent, forKey: "ai.claudeConsent") } }
+    /// Anthropic 약관의 나이 조건(만 18세 이상)을 확인했는지
+    @Published public var claudeAdult: Bool { didSet { defaults.set(claudeAdult, forKey: "ai.claudeAdult") } }
+
     // MARK: 나 (프로필)
 
     /// 처음 켤 때 설문으로 만든 프로필 (건너뛰었으면 nil). 기기 밖으로 보내지 않는다.
@@ -200,6 +211,10 @@ public final class StudySettings: ObservableObject {
         _reviewOrder = Published(initialValue: ReviewOrder(rawValue: d.string(forKey: "study.reviewOrder") ?? "") ?? .shuffled)
         _languageReverse = Published(initialValue: d.bool(forKey: "study.languageReverse"))
         _subjectStages = Published(initialValue: d.bool(forKey: "study.subjectStages"))
+        _aiChoice = Published(initialValue: AssistantChoice(rawValue: d.string(forKey: "ai.choice") ?? "") ?? .auto)
+        _claudeModel = Published(initialValue: AssistantModel(id: d.string(forKey: "ai.claudeModel") ?? ""))
+        _claudeConsent = Published(initialValue: d.bool(forKey: "ai.claudeConsent"))
+        _claudeAdult = Published(initialValue: d.bool(forKey: "ai.claudeAdult"))
 
         _profile = Published(initialValue: d.data(forKey: "profile").flatMap {
             try? JSONDecoder().decode(StudyProfile.self, from: $0)
@@ -215,6 +230,23 @@ public final class StudySettings: ObservableObject {
         let days = (d.array(forKey: "plan.days") as? [Int]) ?? [2, 3, 4, 5, 6]
         _reminderDays = Published(initialValue: Set(days.filter { (1...7).contains($0) }))
         _studyPlace = Published(initialValue: d.string(forKey: "plan.place") ?? "")
+    }
+
+    // MARK: AI 도우미
+
+    /// 지금 설정으로 쓸 도우미. Claude 는 키가 있고, 나이 확인과 동의를 했을 때만 쓴다.
+    public func assistant() -> any StudyAssistant {
+        let ready = aiChoice == .claude && claudeAdult && claudeConsent
+        return AssistantRouter.preferred(choice: ready ? .claude : (aiChoice == .rules ? .rules : .auto),
+                                         model: claudeModel, key: ready ? APIKeyStore.load() : nil)
+    }
+
+    /// 중·고등학생 프로필이면 Claude 를 켤 때 나이 안내를 더 눈에 띄게 한다
+    public var isSchoolStudent: Bool {
+        switch profile?.stage {
+        case .middle, .highGeneral, .highVocational: return true
+        default: return false
+        }
     }
 
     // MARK: 계획 문장

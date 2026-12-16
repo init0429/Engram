@@ -192,7 +192,7 @@ struct ProblemSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             ProblemEditor(draft: $draft)
-            Text("틀린 문제는 잊을 때쯤 다시 풀게 하고, 두 번 넘게 틀리면 카드 보관함의 '틀린 문제'에 모아요.")
+            Text("틀린 문제는 잊을 때쯤 다시 풀게 하고, 두 번 이상 틀리면 카드 보관함의 '틀린 문제'에 모아요.")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
             HStack {
