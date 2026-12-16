@@ -9,9 +9,13 @@ struct SettingsView: View {
     /// 다른 화면에서 특정 탭으로 열 수 있게 (AppState.openSettings(tab:))
     @AppStorage("settingsTab") private var tab = "study"
     @State private var notificationStatus: UNAuthorizationStatus?
+    @State private var editingProfile = false
 
     var body: some View {
         TabView(selection: $tab) {
+            profileTab
+                .tabItem { Label("나", systemImage: "person.crop.circle") }
+                .tag("profile")
             studyTab
                 .tabItem { Label("복습", systemImage: "rectangle.stack") }
                 .tag("study")
@@ -33,6 +37,44 @@ struct SettingsView: View {
         }
         .frame(width: 540, height: 560)
         .padding(.vertical, 8)
+    }
+
+    // MARK: 나
+
+    private var profileTab: some View {
+        Form {
+            Section {
+                if let p = study.profile {
+                    LabeledContent("지금 나", value: p.stage.label)
+                    if let g = p.grade { LabeledContent("학년", value: "\(g)학년") }
+                    if let f = p.field { LabeledContent("전공 분야", value: f.label) }
+                    LabeledContent("준비하는 것",
+                                   value: StudyProfile.Goal.allCases.filter { p.goals.contains($0) }.map(\.label)
+                                    .joined(separator: ", "))
+                    LabeledContent("간격 복습", value: p.experience.label)
+                    LabeledContent("하루 복습 시간", value: "\(p.minutesPerDay)분")
+                } else {
+                    Text("아직 알려 주지 않았어요. 알려 주면 하루 새 카드 수와 평가 방식을 맞춰 드려요.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack {
+                    Button(study.profile == nil ? "알려 주기…" : "다시 고르기…") { editingProfile = true }
+                    if study.profile != nil {
+                        Button("지우기", role: .destructive) { study.profile = nil }
+                    }
+                }
+            } footer: {
+                Text("프로필은 이 맥에만 저장되고 밖으로 보내지 않아요. 다시 고르면 추천 설정을 한 번 더 보여 드려요. 적용할지는 직접 골라요.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .formStyle(.grouped)
+        .sheet(isPresented: $editingProfile) {
+            ProfileSurveySheet(initial: study.profile) { editingProfile = false }
+        }
     }
 
     // MARK: 복습

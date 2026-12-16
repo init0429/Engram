@@ -6,6 +6,7 @@ struct ContentView: View {
     @EnvironmentObject var app: AppState
     @EnvironmentObject var store: Store
     @State private var showWelcome = false
+    @State private var showSurvey = false
 
     var body: some View {
         NavigationSplitView {
@@ -26,7 +27,20 @@ struct ContentView: View {
             }
         }
         .onAppear {
-            if !Tutorial.shared.hasOnboarded { showWelcome = true }
+            // 처음이면 나를 먼저 묻고, 그다음 환영 화면. 예전부터 쓰던 사람에게도 설문은 한 번 묻는다.
+            if !StudySettings.shared.profileAsked {
+                showSurvey = true
+            } else if !Tutorial.shared.hasOnboarded {
+                showWelcome = true
+            }
+        }
+        .sheet(isPresented: $showSurvey) {
+            ProfileSurveySheet {
+                showSurvey = false
+                if !Tutorial.shared.hasOnboarded {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showWelcome = true }
+                }
+            }
         }
         .sheet(isPresented: $showWelcome) {
             WelcomeSheet(

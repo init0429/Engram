@@ -45,6 +45,27 @@ public final class StudySettings: ObservableObject {
     /// 끄면 모든 문서가 과목 없는 기본 흐름(떠올리기 → 정답 → 평가)으로 풀린다. 정해 둔 과목은 지우지 않는다.
     @Published public var subjectStages: Bool { didSet { defaults.set(subjectStages, forKey: "study.subjectStages") } }
 
+    // MARK: 나 (프로필)
+
+    /// 처음 켤 때 설문으로 만든 프로필 (건너뛰었으면 nil). 기기 밖으로 보내지 않는다.
+    @Published public var profile: StudyProfile? {
+        didSet {
+            if let profile, let data = try? JSONEncoder().encode(profile) {
+                defaults.set(data, forKey: "profile")
+            } else {
+                defaults.removeObject(forKey: "profile")
+            }
+        }
+    }
+    /// 설문을 한 번 보여 줬는지 — 건너뛰어도 다시 띄우지 않는다 (설정에서 언제든 할 수 있다)
+    @Published public var profileAsked: Bool { didSet { defaults.set(profileAsked, forKey: "profile.asked") } }
+
+    /// 설문 끝에 사용자가 고른 추천만 적용한다
+    public func apply(_ rec: ProfileRecommendation, newPerDay applyNew: Bool, twoButtons applyButtons: Bool) {
+        if applyNew { newPerDay = rec.newPerDay }
+        if applyButtons { twoButtons = rec.twoButtons }
+    }
+
     // MARK: 공부 계획 (언제, 어디서)
 
     @Published public var reminderOn: Bool {
@@ -91,6 +112,11 @@ public final class StudySettings: ObservableObject {
         _reviewOrder = Published(initialValue: ReviewOrder(rawValue: d.string(forKey: "study.reviewOrder") ?? "") ?? .shuffled)
         _languageReverse = Published(initialValue: d.bool(forKey: "study.languageReverse"))
         _subjectStages = Published(initialValue: d.bool(forKey: "study.subjectStages"))
+
+        _profile = Published(initialValue: d.data(forKey: "profile").flatMap {
+            try? JSONDecoder().decode(StudyProfile.self, from: $0)
+        })
+        _profileAsked = Published(initialValue: d.bool(forKey: "profile.asked"))
 
         _reminderOn = Published(initialValue: d.bool(forKey: "plan.reminder"))
         _reminderMinutes = Published(initialValue: d.object(forKey: "plan.minutes") as? Int ?? 21 * 60)
