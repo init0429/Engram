@@ -73,6 +73,8 @@ struct ReviewView: View {
     /// 확실하다고 고른 카드 수와 그중 맞힌 수 (끝날 때 보여 준다)
     @State private var sureTotal = 0
     @State private var sureRight = 0
+    /// 이번 세션에서 확신했는데 틀린 카드 (다시 나오면 알려 준다)
+    @State private var confidentMisses: Set<UUID> = []
     @FocusState private var focus: Field?
     /// "10분만" 같은 시간 제한
     @State private var sessionStart = Date()
@@ -168,6 +170,7 @@ struct ReviewView: View {
 
     private func style(_ card: Card) -> ReviewStyle {
         var st = subject(card)?.style(for: card) ?? ReviewStyle()
+        if settings.askConfidence { st.confidence = true }
         // 입력 방식을 과목이 정하지 않았으면 '써서 답하기' 설정을 따른다 (종이에 직접 푸는 카드는 빼고)
         if st.input == .none, !st.attempt, settings.typeAnswers, canType(card) { st.input = .line }
         if st.input == .line || st.input == .code, !canType(card) { st.input = .none }
@@ -211,6 +214,7 @@ struct ReviewView: View {
         blockCount = [:]
         sureTotal = 0
         sureRight = 0
+        confidentMisses = []
         limit = request?.minutes.map { TimeInterval($0 * 60) }
         timeUp = false
         sessionStart = now
@@ -350,6 +354,7 @@ struct ReviewView: View {
         let sureTotal: Int
         let sureRight: Int
         let blockCount: [UUID: Int]
+        let confidentMisses: Set<UUID>
     }
 
     private func rate(_ rating: Rating) {
@@ -371,17 +376,9 @@ struct ReviewView: View {
         var newLogged = false
 
         queue.removeAll { $0 == card.id }
+        var dueSoon = false
         if cram {
             // 몰아보기: 일정은 그대로. 틀린 카드는 두 번 맞혀야 끝난다 (연속 재학습)
-            if rating == .again {
-                needCorrect[card.id] = 2
-                queue.insert(card.id, at: min(queue.count, 3))
-            } else if let n = needCorrect[card.id], n > 1 {
-                needCorrect[card.id] = n - 1
-                queue.insert(card.id, at: min(queue.count, 5))
-            } else {
-                needCorrect[card.id] = nil
-            }
         } else {
             let wasNew = card.srs.phase == .new
             card.srs = Scheduler.next(card, rating, now: now)
@@ -391,20 +388,26 @@ struct ReviewView: View {
                 newLogged = !store.isPractice(card.docID)
             }
             // 학습 단계(몇 분 뒤 다시)인 카드는 이번 세션 안에서 조금 뒤에 다시 등장
-            if card.srs.due.timeIntervalSince(now) < 20 * 60 {
-                queue.insert(card.id, at: min(queue.count, 4))
-            }
+            dueSoon = card.srs.due.timeIntervalSince(now) < 20 * 60
         }
+        // 다시 낼지: 몰아보기에서 틀린 카드, 몇 분 뒤 다시 익히는 카드, 확신했는데 틀린 카드 (SessionRequeue)
+        let requeue = SessionRequeue.decide(rating: rating, confidence: confidence, cram: cram,
+                                            needCorrect: needCorrect[card.id], dueSoon: dueSoon)
+        if cram { needCorrect[card.id] = requeue?.needCorrect }
+        if let requeue { queue.insert(card.id, at: min(queue.count, requeue.after)) }
+        let missesBefore = confidentMisses
         if confidence == .sure {
             sureTotal += 1
             if rating != .again { sureRight += 1 }
         }
+        if confidence == .sure, rating == .again { confidentMisses.insert(card.id) }
         blockCount[card.docID, default: 0] += 1
 
         registerUndo(Step(before: before, event: event, newLogged: newLogged, queue: queueBefore,
                           reviewed: reviewedBefore, forgotten: forgottenBefore, needCorrect: needBefore,
                           totalThinking: thinkingBefore, typed: typed, planText: planText,
-                          sureTotal: sureBefore, sureRight: sureRightBefore, blockCount: blockBefore))
+                          sureTotal: sureBefore, sureRight: sureRightBefore, blockCount: blockBefore,
+                          confidentMisses: missesBefore))
 
         rated = before
         if let r = reflectPrompt(for: before, rating: rating) {
@@ -505,6 +508,7 @@ struct ReviewView: View {
         sureTotal = step.sureTotal
         sureRight = step.sureRight
         blockCount = step.blockCount
+        confidentMisses = step.confidentMisses
         timeUp = false
         undoDepth = max(0, undoDepth - 1)
         beginCard()
@@ -661,6 +665,12 @@ struct ReviewView: View {
                     if card.isLeech {
                         LeechNote(card: card) { editing = card }
                             .frame(maxWidth: 760)
+                    }
+                    if confidentMisses.contains(card.id), phase == .recall || phase == .attempt {
+                        Label("아까 확신했는데 틀렸던 카드예요. 이번에는 정답을 떠올려 보세요.",
+                              systemImage: "exclamationmark.arrow.triangle.2.circlepath")
+                            .font(.callout)
+                            .foregroundStyle(.orange)
                     }
                     face(card, hideAnswer: st.input == .code)
                         .frame(maxWidth: 760)
@@ -1091,12 +1101,30 @@ struct ReviewView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 560)
-            Text(card.summary)
-                .font(.callout)
-                .lineLimit(2)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(Color.primary.opacity(0.05)))
+            if confidence == .sure, !expected(card).isEmpty {
+                // 확신했던 오답: 정답을 눈에 띄게 (잘못 안 것을 바로잡는 때)
+                VStack(spacing: 6) {
+                    Text("정답")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.orange)
+                    Text(expected(card))
+                        .font(.title.bold())
+                        .multilineTextAlignment(.center)
+                        .textSelection(.enabled)
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 14)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color.orange.opacity(0.12)))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.orange.opacity(0.5)))
+                .frame(maxWidth: 620)
+            } else {
+                Text(card.summary)
+                    .font(.callout)
+                    .lineLimit(2)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.primary.opacity(0.05)))
+            }
             TextField("", text: $reflectText, prompt: Text("한 줄이면 충분해요"))
                 .textFieldStyle(.plain)
                 .font(.system(size: 17))

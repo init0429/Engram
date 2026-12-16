@@ -186,3 +186,25 @@ struct DueCardsTests {
         #expect(DueCards.forecast(cards, days: 3, now: t0, calendar: cal) == [2, 1, 1])
     }
 }
+
+@Suite("세션 안에서 다시 내기")
+struct SessionRequeueTests {
+    @Test("확신했는데 틀린 카드는 일정과 상관없이 곧 한 번 더 묻는다")
+    func confidentMiss() {
+        let d = SessionRequeue.decide(rating: .again, confidence: .sure, cram: false, needCorrect: nil, dueSoon: false)
+        #expect(d == SessionRequeue.Decision(after: 2))
+        #expect(SessionRequeue.decide(rating: .again, confidence: .maybe, cram: false, needCorrect: nil,
+                                      dueSoon: true) == SessionRequeue.Decision(after: 4))
+        #expect(SessionRequeue.decide(rating: .good, confidence: .sure, cram: false, needCorrect: nil,
+                                      dueSoon: false) == nil)
+    }
+
+    @Test("몰아보기에서 틀린 카드는 두 번 맞혀야 끝난다")
+    func cram() {
+        let first = SessionRequeue.decide(rating: .again, confidence: nil, cram: true, needCorrect: nil, dueSoon: false)
+        #expect(first == SessionRequeue.Decision(after: 3, needCorrect: 2))
+        let second = SessionRequeue.decide(rating: .good, confidence: nil, cram: true, needCorrect: 2, dueSoon: false)
+        #expect(second == SessionRequeue.Decision(after: 5, needCorrect: 1))
+        #expect(SessionRequeue.decide(rating: .good, confidence: nil, cram: true, needCorrect: 1, dueSoon: false) == nil)
+    }
+}

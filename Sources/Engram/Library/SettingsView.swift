@@ -201,12 +201,13 @@ struct SettingsView: View {
             Section {
                 Toggle("복습할 때 답을 직접 써 보기", isOn: $study.typeAnswers)
                 Toggle("두 버튼으로 평가하기 (다시 / 알았어요)", isOn: $study.twoButtons)
+                Toggle("정답을 보기 전에 얼마나 확실한지 고르기", isOn: $study.askConfidence)
                 Toggle("가리기 모드에서 떠올렸는지 기록하기", isOn: $study.recallFeedback)
                 Toggle("한 줄 정리를 쓸 때 페이지 덮기", isOn: $study.coverWhileSummarizing)
             } header: {
                 Text("떠올리기")
             } footer: {
-                Text("답을 써 보면 속으로만 떠올릴 때보다 오래 남고, 보면서 정리하면 아는 느낌만 들기 쉬워요. 두 버튼으로 해도 일정은 잘 잡혀요.")
+                Text("답을 써 보면 속으로만 떠올릴 때보다 오래 남고, 보면서 정리하면 아는 느낌만 들기 쉬워요. 두 버튼으로 해도 일정은 잘 잡혀요. 확신도를 고르면 확신했는데 틀린 카드의 정답을 크게 보여 주고 그 세션에서 한 번 더 물어요. 확신한 만큼 맞혔는지는 공부 통계에서 볼 수 있어요.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

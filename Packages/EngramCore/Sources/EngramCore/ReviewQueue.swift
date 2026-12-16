@@ -153,3 +153,33 @@ public enum ReviewQueue {
         return rank
     }
 }
+
+/// 평가한 카드를 이번 세션에서 다시 낼지
+public enum SessionRequeue {
+    public struct Decision: Equatable, Sendable {
+        /// 몇 장 뒤에 다시 낼지
+        public var after: Int
+        /// 몰아보기에서 앞으로 몇 번 더 맞혀야 끝나는지
+        public var needCorrect: Int?
+
+        public init(after: Int, needCorrect: Int? = nil) {
+            self.after = after
+            self.needCorrect = needCorrect
+        }
+    }
+
+    /// - 몰아보기(일정 없음): 틀리면 두 번 맞혀야 끝난다.
+    /// - 복습: 몇 분 뒤 다시 익히는 카드는 4장 뒤에 다시 낸다. 확신했는데 틀린 카드는 일정과 상관없이 2장 뒤에
+    ///   한 번 더 묻는다 — 확신했던 오답은 피드백으로 잘 고쳐지지만 다시 묻지 않으면 되돌아오기도 한다
+    ///   (Butterfield & Metcalfe 2001, Metcalfe 외 2011).
+    public static func decide(rating: Rating, confidence: Confidence?, cram: Bool, needCorrect: Int?,
+                              dueSoon: Bool) -> Decision? {
+        if cram {
+            if rating == .again { return Decision(after: 3, needCorrect: 2) }
+            if let n = needCorrect, n > 1 { return Decision(after: 5, needCorrect: n - 1) }
+            return nil
+        }
+        if confidence == .sure, rating == .again { return Decision(after: 2) }
+        return dueSoon ? Decision(after: 4) : nil
+    }
+}
