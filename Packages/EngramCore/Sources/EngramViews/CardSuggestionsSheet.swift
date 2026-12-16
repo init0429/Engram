@@ -1,58 +1,42 @@
-import AppKit
-import PDFKit
+import EngramCore
+import EngramLibrary
 import SwiftUI
 
-// MARK: - 후보 찾기 (뒤에서 돈다)
+/// 카드 후보 창이 쓰는 리더 상태. 맥 ReaderController 와 iPad PadReaderModel 이 따른다.
+public protocol CardCandidateSource: ObservableObject {
+    var suggestions: [CardSuggestion]? { get }
+    var suggestionsLoading: Bool { get }
+    var suggestionPicks: Set<String> { get set }
+    var aiCandidates: [AssistantCandidate]? { get }
+    var aiLoading: Bool { get }
+    var aiProgress: Double { get }
+    var aiNote: String? { get }
+    var aiError: String? { get }
+    var aiPicks: Set<String> { get set }
 
-enum SuggestionExtractor {
-    /// 파일을 따로 열어 페이지 글자와 굵은 글씨를 읽는다. 화면의 문서와 페이지 수가 다르면 nil.
-    static func run(url: URL, expectedPages: Int, skip: Set<Int>, existing: Set<String>) -> [CardSuggestion]? {
-        guard let pages = pages(url: url, expectedPages: expectedPages, skip: skip) else { return nil }
-        return TermSuggester.suggest(pages: pages, existingAnswers: existing)
-    }
-
-    /// 쪽마다 글자와 굵은 글씨 (필기 쪽은 뺀다)
-    static func pages(url: URL, expectedPages: Int, skip: Set<Int>) -> [TermSuggester.PageText]? {
-        guard let doc = PDFDocument(url: url), doc.pageCount == expectedPages else { return nil }
-        var pages: [TermSuggester.PageText] = []
-        for i in 0..<min(doc.pageCount, 800) where !skip.contains(i) {
-            guard let page = doc.page(at: i), let attr = page.attributedString, attr.length > 0 else { continue }
-            pages.append(TermSuggester.PageText(page: i, text: attr.string, emphasized: boldRuns(attr)))
-        }
-        return pages
-    }
-
-    /// 굵은 글씨로 쓴 짧은 말. 줄 전체가 굵으면 제목이라 뺀다.
-    static func boldRuns(_ s: NSAttributedString) -> [String] {
-        var out: [String] = []
-        var seen = Set<String>()
-        let ns = s.string as NSString
-        s.enumerateAttribute(.font, in: NSRange(location: 0, length: s.length)) { value, range, _ in
-            guard let font = value as? NSFont, isBold(font) else { return }
-            let run = ns.substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines)
-            let line = ns.substring(with: ns.lineRange(for: range)).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard (2...40).contains(run.count), run.count < line.count, seen.insert(run).inserted else { return }
-            out.append(run)
-        }
-        return out
-    }
-
-    private static func isBold(_ font: NSFont) -> Bool {
-        if font.fontDescriptor.symbolicTraits.contains(.bold) { return true }
-        // PDF 에 묻힌 글꼴은 특성이 비어 있는 일이 많아 이름으로도 본다 (예: ABCDEF+NanumGothicBold)
-        let name = font.fontName.lowercased()
-        return ["bold", "black", "heavy", "semibold", "demibold"].contains { name.contains($0) }
-    }
+    @discardableResult func addSuggestedCards(_ picks: [CardSuggestion]) -> Int
+    @discardableResult func addAssistantCards(_ picks: [AssistantCandidate]) -> Int
+    func findWithAssistant()
+    func cancelAssistant()
+    func assistantEstimate() -> AssistantCost.Estimate?
+    /// 창을 닫고 그 쪽으로 간다
+    func show(page: Int)
 }
 
 // MARK: - 위쪽 알림
 
-struct CardSuggestionBanner: View {
+public struct CardSuggestionBanner: View {
     let count: Int
     let onOpen: () -> Void
     let onDismiss: () -> Void
 
-    var body: some View {
+    public init(count: Int, onOpen: @escaping () -> Void, onDismiss: @escaping () -> Void) {
+        self.count = count
+        self.onOpen = onOpen
+        self.onDismiss = onDismiss
+    }
+
+    public var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "text.badge.star")
                 .foregroundStyle(Color.accentColor)
@@ -80,10 +64,17 @@ struct CardSuggestionBanner: View {
 
 // MARK: - 고르는 창
 
-struct CardSuggestionsSheet: View {
+public struct CardSuggestionsSheet<Source: CardCandidateSource>: View {
     enum Tab: Hashable { case rules, ai }
 
-    @ObservedObject var controller: ReaderController
+    @ObservedObject var controller: Source
+    /// 설정의 AI 쪽을 연다 (앱마다 다르다)
+    let openSettings: () -> Void
+
+    public init(controller: Source, openSettings: @escaping () -> Void) {
+        self.controller = controller
+        self.openSettings = openSettings
+    }
     @ObservedObject private var study = StudySettings.shared
     @Environment(\.dismiss) private var dismiss
     @State private var tab: Tab = .rules
@@ -93,7 +84,7 @@ struct CardSuggestionsSheet: View {
     private var aiItems: [AssistantCandidate] { controller.aiCandidates ?? [] }
     private var aiPicked: [AssistantCandidate] { aiItems.filter { controller.aiPicks.contains($0.id) } }
 
-    var body: some View {
+    public var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
@@ -173,7 +164,7 @@ struct CardSuggestionsSheet: View {
             Text("\(page + 1)쪽")
             Spacer()
             Button("이 쪽 보기") { show(page) }
-                .buttonStyle(.link)
+                .linkButtonStyle()
                 .font(.caption)
                 .help("창을 닫고 이 쪽으로 가요. 고른 것은 그대로 남아요.")
         }
@@ -208,7 +199,7 @@ struct CardSuggestionsSheet: View {
             }
             .padding(.vertical, 2)
         }
-        .toggleStyle(.checkbox)
+        .checkboxStyle()
     }
 
     // MARK: AI
@@ -333,12 +324,11 @@ struct CardSuggestionsSheet: View {
             }
             .padding(.vertical, 2)
         }
-        .toggleStyle(.checkbox)
+        .checkboxStyle()
     }
 
     private func openAISettings() {
-        UserDefaults.standard.set("ai", forKey: "settingsTab")
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        openSettings()
     }
 
     // MARK: 아래
@@ -399,17 +389,7 @@ struct CardSuggestionsSheet: View {
 
     private func show(_ page: Int) {
         dismiss()
-        if let p = controller.document.page(at: page) { controller.go(to: p) }
+        controller.show(page: page)
     }
 }
 
-extension StudySettings {
-    /// 지금 찾기에 쓸 도우미 이름
-    var assistantLabel: String {
-        switch aiChoice {
-        case .rules: return "규칙"
-        case .claude where claudeBlocker == nil: return "Claude"
-        default: return OnDeviceStatus.current.isAvailable ? "기기 안 AI" : "규칙"
-        }
-    }
-}

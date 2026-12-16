@@ -1,21 +1,24 @@
-import AppKit
+import EngramCore
+import EngramLibrary
 import SwiftUI
 
 /// 설정 › AI. 기본은 기기 안 AI이고, 원하는 사람만 자기 Claude API 키를 넣는다.
-struct AssistantSettingsTab: View {
+public struct AssistantSettingsTab: View {
     @ObservedObject var study: StudySettings
     @State private var keyDraft = ""
     @State private var savedKey: String?
     @State private var keyMessage: String?
     private let onDevice = OnDeviceStatus.current
 
-    var body: some View {
+    public init(study: StudySettings) { self.study = study }
+
+    public var body: some View {
         Form {
             Section {
                 Picker("도우미", selection: $study.aiChoice) {
                     ForEach(AssistantChoice.allCases) { Text($0.label).tag($0) }
                 }
-                .pickerStyle(.radioGroup)
+                .radioPickerStyle()
                 if study.aiChoice == .auto {
                     Label(onDevice.isAvailable ? onDevice.message : onDevice.message + " 지금은 규칙으로 찾아요.",
                           systemImage: onDevice.isAvailable ? "checkmark.circle" : "info.circle")
@@ -158,16 +161,5 @@ struct AssistantSettingsTab: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
-    }
-}
-
-extension StudySettings {
-    /// Claude 를 골랐는데 아직 쓸 준비가 안 됐으면 그 까닭 (화면에 보여 준다)
-    var claudeBlocker: String? {
-        guard aiChoice == .claude else { return nil }
-        if !claudeAdult { return "Claude를 쓰려면 설정 › AI에서 나이를 확인해 주세요." }
-        if APIKeyStore.load() == nil { return "Claude를 쓰려면 설정 › AI에서 API 키를 넣어 주세요." }
-        if !claudeConsent { return "Claude를 쓰려면 설정 › AI에서 보내는 내용에 동의해 주세요." }
-        return nil
     }
 }

@@ -534,3 +534,25 @@ public enum APIKeyStore {
         return String(key.prefix(7)) + "…" + String(key.suffix(4))
     }
 }
+
+extension StudySettings {
+    /// Claude 를 골랐는데 아직 쓸 준비가 안 됐으면 그 까닭 (화면에 보여 준다)
+    public var claudeBlocker: String? {
+        guard aiChoice == .claude else { return nil }
+        if !claudeAdult { return "Claude를 쓰려면 설정 › AI에서 나이를 확인해 주세요." }
+        if APIKeyStore.load() == nil { return "Claude를 쓰려면 설정 › AI에서 API 키를 넣어 주세요." }
+        if !claudeConsent { return "Claude를 쓰려면 설정 › AI에서 보내는 내용에 동의해 주세요." }
+        return nil
+    }
+}
+
+extension StudySettings {
+    /// 지금 찾기에 쓸 도우미 이름
+    public var assistantLabel: String {
+        switch aiChoice {
+        case .rules: return "규칙"
+        case .claude where claudeBlocker == nil: return "Claude"
+        default: return OnDeviceStatus.current.isAvailable ? "기기 안 AI" : "규칙"
+        }
+    }
+}

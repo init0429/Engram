@@ -20,6 +20,10 @@ echo "▸ EngramLibrary (Catalyst)"
 swiftc "${FLAGS[@]}" -swift-version 5 -parse-as-library -module-name EngramLibrary -emit-module \
   -emit-module-path "$OUT/EngramLibrary.swiftmodule" Packages/EngramCore/Sources/EngramLibrary/*.swift
 
+echo "▸ EngramViews (Catalyst)"
+swiftc "${FLAGS[@]}" -swift-version 5 -parse-as-library -module-name EngramViews -emit-module \
+  -emit-module-path "$OUT/EngramViews.swiftmodule" Packages/EngramCore/Sources/EngramViews/*.swift
+
 echo "▸ iPad 앱 (Catalyst 타입 검사)"
 find iPad/Engram -name '*.swift' -print0 | xargs -0 swiftc "${FLAGS[@]}" -swift-version 5 -parse-as-library \
   -module-name EngramPad -typecheck -warnings-as-errors

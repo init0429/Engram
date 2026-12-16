@@ -13,15 +13,12 @@ final class QuestionChip: PDFAnnotation {
     /// 끌고 있는 중 — 그림자를 키워 "들려 있다"는 느낌
     var lifted = false
 
-    static let height: CGFloat = 18
-    static let textFont = NSFont.systemFont(ofSize: 8.5, weight: .medium)
-    static let cardTint = NSColor(srgbRed: 0.47, green: 0.30, blue: 0.86, alpha: 1)
-    static let noteTint = NSColor(srgbRed: 0.90, green: 0.60, blue: 0.05, alpha: 1)
+    static let height: CGFloat = PDFCards.chipHeight
+    static let textFont = PDFCards.chipFont
+    static let cardTint = PDFCards.questionTint
+    static let noteTint = PDFCards.noteTint
 
-    static func size(for question: String) -> CGSize {
-        let w = (question as NSString).size(withAttributes: [.font: textFont]).width
-        return CGSize(width: min(max(w + height + 14, 60), 220), height: height)
-    }
+    static func size(for question: String) -> CGSize { PDFCards.chipSize(for: question) }
 
     var tint: NSColor { hasAnswer ? Self.cardTint : Self.noteTint }
 

@@ -177,28 +177,6 @@ struct CodeComparison: View {
 
 // MARK: - 내 설명
 
-/// 지난번 복습에서 남긴 설명 — 뒷면에 같이 보인다
-struct NoteBox: View {
-    let title: String
-    let text: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label(title, systemImage: "text.bubble")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            Text(text)
-                .font(.callout)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.yellow.opacity(0.10)))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.yellow.opacity(0.35)))
-    }
-}
-
 // MARK: - 발음
 
 /// 외국어 카드의 발음 듣기. 말하는 중에 사라지지 않게 하나를 계속 쥐고 있는다. (화면에서만 부른다)

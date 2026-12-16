@@ -1,14 +1,15 @@
 // swift-tools-version:6.0
 import PackageDescription
 
-// 맥 앱과 iPad 앱이 같이 쓰는 코드. 화면(AppKit·UIKit)은 넣지 않는다.
+// 맥 앱과 iPad·iPhone 앱이 같이 쓰는 코드. AppKit·UIKit 뷰는 넣지 않는다.
 // - EngramCore: 모델, 복습 일정(FSRS), 카드 순서, 저장 형식, 카드 후보, 동기화 병합 규칙 (순수 로직, Swift 6)
-// - EngramLibrary: 라이브러리 저장소(Store), 공부 설정, iCloud 동기화 (파일을 다루는 부분)
+// - EngramLibrary: 라이브러리 저장소(Store), 공부 설정, iCloud 동기화, PDF 위 카드 만들기 (파일·PDFKit)
+// - EngramViews: 두 앱이 같이 쓰는 SwiftUI 화면 (프로필 설문, 문제 카드, 질문 만들기, 카드 후보 등)
 let package = Package(
     name: "EngramCore",
     platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
-        .library(name: "EngramCore", targets: ["EngramCore", "EngramLibrary"]),
+        .library(name: "EngramCore", targets: ["EngramCore", "EngramLibrary", "EngramViews"]),
     ],
     targets: [
         .target(name: "EngramCore"),
@@ -16,6 +17,11 @@ let package = Package(
             name: "EngramLibrary",
             dependencies: ["EngramCore"],
             // 앱 코드가 메인 스레드에서 바로 부르는 ObservableObject 들이라 Swift 5 방식으로 둔다
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .target(
+            name: "EngramViews",
+            dependencies: ["EngramCore", "EngramLibrary"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(name: "EngramCoreTests", dependencies: ["EngramCore"]),

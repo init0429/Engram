@@ -5,6 +5,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        // 같이 쓰는 화면(문제 카드 등)이 쪽 그림을 그릴 때 맥 캐시를 쓴다
+        PageImages.region = { PageImageCache.shared.region(docID: $0, page: $1, rect: $2) }
         // 공부 계획 알림을 설정과 맞춰 두고, 계획을 바꾸면 다시 건다
         StudySettings.onPlanChange = { Reminder.reschedule() }
         Reminder.reschedule()

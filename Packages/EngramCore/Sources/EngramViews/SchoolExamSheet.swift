@@ -1,9 +1,11 @@
+import EngramCore
+import EngramLibrary
 import SwiftUI
 
 /// 나이스 학사일정에서 우리 학교 시험 기간을 찾아 폴더 D-day 로 넣는다.
 /// 보내는 것은 학교 이름·코드와 날짜뿐이고, 고른 학교는 이 맥에만 기억한다.
-struct SchoolExamSheet: View {
-    enum Mode {
+public struct SchoolExamSheet: View {
+    public enum Mode {
         /// 시험 기간을 고르면 폴더들에 넣는다 (설정에서)
         case assign
         /// 시험 기간 하나를 골라 돌려준다 (폴더 고치기에서)
@@ -11,6 +13,8 @@ struct SchoolExamSheet: View {
     }
 
     let mode: Mode
+
+    public init(mode: Mode) { self.mode = mode }
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var study = StudySettings.shared
     @ObservedObject private var store = Store.shared
@@ -33,14 +37,14 @@ struct SchoolExamSheet: View {
         return NEIS.examPeriods(events, grade: grade).filter { $0.lastDay >= today }
     }
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("학교 시험 일정 가져오기").font(.title3.bold())
                 Spacer()
                 if let school, step != .search {
                     Button("다른 학교") { step = .search; self.school = nil; events = [] }
-                        .buttonStyle(.link)
+                        .linkButtonStyle()
                         .help(school.name)
                 }
             }
@@ -118,7 +122,7 @@ struct SchoolExamSheet: View {
                 }
                 .buttonStyle(.plain)
             }
-            .listStyle(.bordered)
+            .borderedListStyle()
             .opacity(schools.isEmpty ? 0 : 1)
         }
     }
@@ -254,7 +258,7 @@ struct SchoolExamSheet: View {
                                 }
                             }
                         }
-                        .toggleStyle(.checkbox)
+                        .checkboxStyle()
                     }
                 }
             }

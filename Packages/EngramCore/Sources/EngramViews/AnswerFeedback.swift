@@ -1,18 +1,26 @@
+import EngramCore
+import EngramLibrary
 import SwiftUI
 
 /// 정답을 본 뒤, 내가 쓴 답에서 빠진 점을 짚어 준다. 누를 때만 부르고, 정답을 먼저 알려 주지 않는다.
 /// 카드가 바뀌면 처음 상태로 돌아가도록 부르는 쪽에서 .id(card.id) 를 붙인다.
-struct AnswerFeedbackBox: View {
+public struct AnswerFeedbackBox: View {
     let question: String
     let answer: String
     let attempt: String
+
+    public init(question: String, answer: String, attempt: String) {
+        self.question = question
+        self.answer = answer
+        self.attempt = attempt
+    }
 
     @State private var run: AssistantRun<AnswerReview>?
     @State private var loading = false
     @State private var error: String?
     @State private var task: Task<Void, Never>?
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let run {
                 result(run)

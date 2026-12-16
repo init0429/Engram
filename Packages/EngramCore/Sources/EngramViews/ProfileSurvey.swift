@@ -1,8 +1,10 @@
+import EngramCore
+import EngramLibrary
 import SwiftUI
 
 /// 처음 켤 때(또는 설정에서) 나를 알려 주는 설문. 6문항 이내, 언제든 건너뛸 수 있다.
 /// 끝에서 추천 설정을 보여 주고, 사용자가 고른 것만 적용한다.
-struct ProfileSurveySheet: View {
+public struct ProfileSurveySheet: View {
     /// 설정에서 다시 할 때는 지금 프로필로 시작한다
     let initial: StudyProfile?
     let onDone: () -> Void
@@ -26,7 +28,7 @@ struct ProfileSurveySheet: View {
     @State private var chosenFolders: Set<String> = []
     @State private var chosenFor: [String] = []
 
-    init(initial: StudyProfile? = nil, onDone: @escaping () -> Void) {
+    public init(initial: StudyProfile? = nil, onDone: @escaping () -> Void) {
         self.initial = initial
         self.onDone = onDone
         if let p = initial {
@@ -78,7 +80,7 @@ struct ProfileSurveySheet: View {
         }
     }
 
-    var body: some View {
+    public var body: some View {
         VStack(spacing: 0) {
             Group {
                 switch page {
@@ -457,6 +459,6 @@ private struct RecommendRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .toggleStyle(.checkbox)
+        .checkboxStyle()
     }
 }

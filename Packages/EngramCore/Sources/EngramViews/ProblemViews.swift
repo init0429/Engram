@@ -1,12 +1,16 @@
+import EngramCore
+import EngramLibrary
 import SwiftUI
 
 // MARK: - 문제 카드
 
 /// 문제 영역 그림 (가리지 않고 그대로)
-struct ProblemFace: View {
+public struct ProblemFace: View {
     let card: Card
 
-    var body: some View {
+    public init(card: Card) { self.card = card }
+
+    public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Label("문제", systemImage: CardVariant.problem.symbol)
@@ -21,8 +25,8 @@ struct ProblemFace: View {
                 }
             }
             if let rect = card.rect,
-               let img = PageImageCache.shared.region(docID: card.docID, page: card.page, rect: rect) {
-                Image(nsImage: img)
+               let img = PageImages.image(docID: card.docID, page: card.page, rect: rect) {
+                img
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
@@ -40,7 +44,7 @@ struct ProblemFace: View {
 }
 
 /// 객관식 번호 고르기 (1~보기 수, 숫자 키로도 고른다)
-struct ChoicePad: View {
+public struct ChoicePad: View {
     let options: Int
     /// 정답이 여러 개인 문제면 여러 개를 고를 수 있다
     let multiple: Bool
@@ -50,7 +54,15 @@ struct ChoicePad: View {
     /// 숫자 키로 고르기 (입력칸이 있는 창에서는 끈다)
     var shortcuts = true
 
-    var body: some View {
+    public init(options: Int, multiple: Bool, chosen: Binding<Set<Int>>, answer: Set<Int>? = nil, shortcuts: Bool = true) {
+        self.options = options
+        self.multiple = multiple
+        self._chosen = chosen
+        self.answer = answer
+        self.shortcuts = shortcuts
+    }
+
+    public var body: some View {
         HStack(spacing: 10) {
             ForEach(1...options, id: \.self) { n in
                 Button {
@@ -95,7 +107,7 @@ struct ChoicePad: View {
 }
 
 /// 채점 결과, 정답, 풀이 영역
-struct ProblemResultView: View {
+public struct ProblemResultView: View {
     let card: Card
     let spec: ProblemSpec
     /// nil 이면 스스로 채점하는 문제
@@ -103,7 +115,15 @@ struct ProblemResultView: View {
     let typed: String
     @Binding var chosen: Set<Int>
 
-    var body: some View {
+    public init(card: Card, spec: ProblemSpec, correct: Bool?, typed: String, chosen: Binding<Set<Int>>) {
+        self.card = card
+        self.spec = spec
+        self.correct = correct
+        self.typed = typed
+        self._chosen = chosen
+    }
+
+    public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let correct {
                 Label(correct ? "맞았어요" : "틀렸어요",
@@ -129,10 +149,10 @@ struct ProblemResultView: View {
                 }
             }
             if let page = spec.solutionPage, let rect = spec.solutionRect,
-               let img = PageImageCache.shared.region(docID: card.docID, page: page, rect: rect) {
+               let img = PageImages.image(docID: card.docID, page: page, rect: rect) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("풀이 · p.\(page + 1)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Image(nsImage: img)
+                    img
                         .resizable()
                         .interpolation(.high)
                         .scaledToFit()
@@ -146,10 +166,12 @@ struct ProblemResultView: View {
 }
 
 /// 틀린 이유 고르기 (오답노트)
-struct MistakePicker: View {
+public struct MistakePicker: View {
     @Binding var reason: MistakeReason?
 
-    var body: some View {
+    public init(reason: Binding<MistakeReason?>) { self._reason = reason }
+
+    public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("왜 틀렸나요?").font(.callout.weight(.semibold))
             HStack(spacing: 8) {
@@ -177,11 +199,16 @@ struct MistakePicker: View {
 // MARK: - 서술형
 
 /// 쓴 답에 채점 기준 요소가 들어갔는지 표시. 점수는 내가 매긴다.
-struct RubricCheck: View {
+public struct RubricCheck: View {
     let typed: String
     let elements: [String]
 
-    var body: some View {
+    public init(typed: String, elements: [String]) {
+        self.typed = typed
+        self.elements = elements
+    }
+
+    public var body: some View {
         let hits = Rubric.matches(answer: typed, elements: elements)
         let matched = hits.filter { $0 }.count
         let suggestion = Rubric.suggestedRating(matched: matched, total: elements.count)
@@ -220,5 +247,32 @@ struct RubricCheck: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
+    }
+}
+
+/// 지난번 복습에서 남긴 설명 — 뒷면에 같이 보인다
+public struct NoteBox: View {
+    let title: String
+    let text: String
+
+    public init(title: String, text: String) {
+        self.title = title
+        self.text = text
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(title, systemImage: "text.bubble")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Text(text)
+                .font(.callout)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.yellow.opacity(0.10)))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.yellow.opacity(0.35)))
     }
 }

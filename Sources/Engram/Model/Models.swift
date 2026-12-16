@@ -37,8 +37,3 @@ extension Theme {
 }
 
 // Scheduler.next, ReviewQueue.documentRank(store) 는 EngramLibrary 로 옮겼다 (iPad 도 같이 쓴다)
-
-func roundedPath(_ r: CGRect, radius: CGFloat) -> CGPath {
-    let rr = max(0, min(radius, r.width / 2 - 0.01, r.height / 2 - 0.01))
-    return CGPath(roundedRect: r, cornerWidth: rr, cornerHeight: rr, transform: nil)
-}

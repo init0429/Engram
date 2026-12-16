@@ -72,26 +72,6 @@ enum Tool: String, CaseIterable, Identifiable {
     }
 }
 
-struct PendingQuestion: Identifiable {
-    let id = UUID()
-    let pageIndex: Int
-    let point: CGPoint
-    /// 기존 질문을 고치는 중이면 그 ID
-    var editingID: UUID? = nil
-    var question: String = ""
-    var answer: String = ""
-    /// 서술형 카드의 채점 기준, 순서 카드의 단계 (고칠 때)
-    var rubric: [String]? = nil
-    var steps: [String]? = nil
-}
-
-/// 문제 영역을 잡고 정답을 적는 중
-struct PendingProblem: Identifiable {
-    let id = UUID()
-    let pageIndex: Int
-    let rect: CGRect
-}
-
 /// PDF 목차 한 줄. 페이지는 객체로 들고 있어 필기 페이지를 끼워도 어긋나지 않는다.
 struct OutlineNode: Identifiable {
     let id = UUID()
@@ -123,7 +103,7 @@ final class ReadingClock: ObservableObject {
     }
 }
 
-final class ReaderController: NSObject, ObservableObject {
+final class ReaderController: NSObject, ObservableObject, CardCandidateSource {
     typealias Placed = (annotation: PDFAnnotation, page: PDFPage)
 
     struct RecallPrompt: Equatable {
@@ -141,13 +121,6 @@ final class ReaderController: NSObject, ObservableObject {
         case recallSaved(String?)
         /// 고른 카드 후보로 카드를 만들었다
         case suggestionsAdded(Int)
-    }
-
-    struct RecallCheck: Identifiable {
-        let id = UUID()
-        let page: Int
-        let summary: String
-        let cards: [Card]
     }
 
     enum PretestOffer: Equatable {
@@ -259,7 +232,7 @@ final class ReaderController: NSObject, ObservableObject {
     private var searchIndex = 0
     private var lastQuery = ""
 
-    private var masks: [(mask: MaskAnnotation, page: PDFPage)] = []
+    private let masks = RecallMasks()
     private var flashes: [(mask: MaskAnnotation, page: PDFPage)] = []
     private var liveInk: PDFAnnotation?
     private var liveRect: PDFAnnotation?
@@ -355,6 +328,10 @@ final class ReaderController: NSObject, ObservableObject {
             return out
         }
         return walk(root, depth: 0)
+    }
+
+    func show(page index: Int) {
+        if let p = document.page(at: index) { go(to: p) }
     }
 
     func go(to page: PDFPage) {
@@ -602,8 +579,8 @@ final class ReaderController: NSObject, ObservableObject {
         }
         for card in cards { store.removeCard(id: card.id) }
         if !groups.isEmpty {
-            removeMasks { m in
-                guard let g = m.groupID else { return false }
+            masks.remove { item in
+                guard let g = item.mask.groupID else { return false }
                 return groups.contains(g)
             }
         }
@@ -713,9 +690,7 @@ final class ReaderController: NSObject, ObservableObject {
         let skip = Set((0..<expected).filter { isNotePage($0) })
         let existing = Set(store.cards(docID: docID).map(\.answer))
         Task { @MainActor [weak self] in
-            let found = await Task.detached(priority: .utility) {
-                SuggestionExtractor.run(url: url, expectedPages: expected, skip: skip, existing: existing)
-            }.value
+            let found = await CandidateFinder.rules(url: url, expectedPages: expected, skip: skip, existing: existing)
             guard let self else { return }
             self.suggestionsLoading = false
             self.suggestions = found ?? []
@@ -742,17 +717,7 @@ final class ReaderController: NSObject, ObservableObject {
     /// 고른 후보를 직접 칠한 것과 똑같이 만든다: PDF 형광펜 + 빈칸 카드. 한 번에 되돌릴 수 있다.
     @discardableResult
     func addSuggestedCards(_ picks: [CardSuggestion]) -> Int {
-        var items: [Placed] = []
-        var cards: [Card] = []
-        for s in picks {
-            guard let sel = locate(s) else { continue }
-            let gid = UUID()
-            let made = highlightAnnotations(for: sel, mark: s.mark, id: gid)
-            guard let page = made.page, !made.items.isEmpty else { continue }
-            items += made.items
-            cards.append(Card(id: gid, docID: docID, page: pageIndex(page), kind: .cloze, mark: s.mark,
-                              prompt: s.sentence, answer: s.term, rect: made.rect))
-        }
+        let (items, cards) = PDFCards.suggested(picks, in: document, docID: docID)
         let made = Set(picks.map(\.id))
         suggestions?.removeAll { made.contains($0.id) }
         suggestionPicks.subtract(made)
@@ -785,26 +750,15 @@ final class ReaderController: NSObject, ObservableObject {
         let model = study.claudeModel
         let ruleTerms = Set((suggestions ?? []).map(\.term))
         aiTask = Task { @MainActor [weak self] in
-            let pages = await Task.detached(priority: .utility) {
-                SuggestionExtractor.pages(url: url, expectedPages: expected, skip: skip)
-            }.value
             guard let self else { return }
-            guard let pages, !pages.isEmpty else {
-                self.aiLoading = false
-                self.aiError = pages == nil ? "문서를 다시 읽지 못했어요. 저장한 뒤 다시 해 주세요." : "글자가 있는 쪽이 없어요."
-                return
-            }
             do {
-                let run = try await AssistantRouter.suggest(using: assistant, pages: pages, existing: existing) { p in
+                let (found, note) = try await CandidateFinder.assistant(
+                    url: url, expectedPages: expected, skip: skip, existing: existing, ruleTerms: ruleTerms,
+                    using: assistant, model: model) { p in
                     Task { @MainActor [weak self] in self?.aiProgress = p }
                 }
-                var found = run.value
-                if run.source == .rules {
-                    // 규칙으로 돌아왔으면 '규칙' 탭에 이미 있는 것은 빼고 보여 준다
-                    found.removeAll { ruleTerms.contains($0.term) }
-                }
                 self.aiCandidates = found
-                self.aiNote = Self.assistantNote(run, model: model)
+                self.aiNote = note
             } catch is CancellationError {
             } catch {
                 self.aiError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -815,14 +769,8 @@ final class ReaderController: NSObject, ObservableObject {
 
     /// Claude 로 보내기 전에 보여 줄 비용 어림. 앞쪽 몇 쪽의 글자 수로 문서 전체를 어림한다.
     func assistantEstimate() -> AssistantCost.Estimate? {
-        let indices = (0..<document.pageCount).filter { !isNotePage($0) }
-        guard !indices.isEmpty else { return nil }
-        let sample = indices.prefix(12).compactMap { document.page(at: $0)?.string }
-        guard !sample.isEmpty else { return nil }
-        let pages = indices.enumerated().map { i, page in
-            TermSuggester.PageText(page: page, text: sample[i % sample.count])
-        }
-        return AssistantCost.estimate(pages, model: StudySettings.shared.claudeModel)
+        let skip = Set((0..<document.pageCount).filter { isNotePage($0) })
+        return CandidateFinder.estimate(document, skip: skip, model: StudySettings.shared.claudeModel)
     }
 
     func cancelAssistant() {
@@ -831,57 +779,10 @@ final class ReaderController: NSObject, ObservableObject {
         aiLoading = false
     }
 
-    static func assistantNote(_ run: AssistantRun<[AssistantCandidate]>, model: AssistantModel) -> String {
-        var parts: [String] = []
-        if let reason = run.fallback {
-            parts.append("\(reason.errorDescription ?? "AI를 쓸 수 없어요.") 그래서 규칙으로 찾았어요.")
-        } else {
-            parts.append("\(run.source.label)\(run.source == .claude ? " \(model.label)" : "")로 찾았어요.")
-        }
-        if run.skipped > 0 { parts.append("\(run.skipped)묶음은 모델이 답하지 않아 건너뛰었어요.") }
-        if let usage = run.usage, run.source == .claude {
-            parts.append("쓴 비용 약 \(AssistantCost.label(usage.dollars(model))) (입력 \(usage.inputTokens)·출력 \(usage.outputTokens)토큰).")
-        }
-        return parts.joined(separator: " ")
-    }
-
     /// 고른 AI 후보로 카드를 만든다. 빈칸은 직접 칠한 것처럼 형광펜과 빈칸 카드, 응용 질문은 근거 문장 옆 질문 칩. 한 번에 되돌린다.
     @discardableResult
     func addAssistantCards(_ picks: [AssistantCandidate]) -> Int {
-        var items: [Placed] = []
-        var cards: [Card] = []
-        for c in picks {
-            switch c.kind {
-            case .cloze:
-                guard let s = c.suggestion, let sel = locate(s) else { continue }
-                let gid = UUID()
-                let made = highlightAnnotations(for: sel, mark: s.mark, id: gid)
-                guard let page = made.page, !made.items.isEmpty else { continue }
-                items += made.items
-                cards.append(Card(id: gid, docID: docID, page: pageIndex(page), kind: .cloze, mark: s.mark,
-                                  prompt: s.sentence, answer: s.term, rect: made.rect))
-            case .question:
-                guard let page = document.page(at: c.page) else { continue }
-                // 근거 문장 오른쪽 위에 붙인다 (못 찾으면 쪽 위 여백)
-                let box = page.bounds(for: .mediaBox)
-                var anchor = CGPoint(x: box.maxX - 40, y: box.maxY - 40)
-                if let text = page.string,
-                   let r = TermSuggester.locate(term: c.quote, sentence: c.quote, in: text, anywhere: true),
-                   let bounds = page.selection(for: r)?.bounds(for: page), !bounds.isNull {
-                    anchor = CGPoint(x: bounds.maxX + 6, y: bounds.maxY)
-                }
-                let gid = UUID()
-                let r = chipRect(question: c.question, anchor: anchor, on: page)
-                let ann = PDFAnnotation(bounds: r, forType: .text, withProperties: nil)
-                ann.contents = Self.noteContents(c.question, c.answer)
-                ann.color = QuestionChip.cardTint
-                ann.iconType = .help
-                ann.userName = EngramTag(kind: .question, mark: nil, id: gid).string
-                items.append((ann, page))
-                cards.append(Card(id: gid, docID: docID, page: c.page, kind: .question, mark: nil,
-                                  prompt: c.question, answer: c.answer, rect: r))
-            }
-        }
+        let (items, cards) = PDFCards.assistant(picks, in: document, docID: docID)
         let made = Set(picks.map(\.id))
         aiCandidates?.removeAll { made.contains($0.id) }
         aiPicks.subtract(made)
@@ -891,37 +792,8 @@ final class ReaderController: NSObject, ObservableObject {
         return cards.count
     }
 
-    /// 후보 낱말이 PDF 어디에 있는지. 찾은 페이지를 먼저 보고, 페이지가 밀렸으면 문서 전체에서 같은 문장을 찾는다.
-    private func locate(_ s: CardSuggestion) -> PDFSelection? {
-        func find(on index: Int, anywhere: Bool) -> PDFSelection? {
-            guard let page = document.page(at: index), let text = page.string, !text.isEmpty,
-                  let r = TermSuggester.locate(term: s.term, sentence: s.sentence, in: text, anywhere: anywhere)
-            else { return nil }
-            return page.selection(for: r)
-        }
-        if s.page < document.pageCount, let sel = find(on: s.page, anywhere: false) { return sel }
-        for i in 0..<document.pageCount where i != s.page {
-            if let sel = find(on: i, anywhere: false) { return sel }
-        }
-        return s.page < document.pageCount ? find(on: s.page, anywhere: true) : nil
-    }
-
-    /// 칠한 곳과 같은 줄(여러 줄이면 그 높이 전체)에서 왼쪽·오른쪽에 있는 글자를 단서로 붙인 문맥.
-    /// 표의 한 행이나 "키워드: 설명" 줄에서 설명만 칠했을 때 키워드가 앞면에 남는다.
     private func rowContext(for answer: String, rect: CGRect, on page: PDFPage) -> String? {
-        guard !rect.isNull, rect.height > 1 else { return nil }
-        let box = page.bounds(for: .mediaBox)
-        let band = rect.insetBy(dx: 0, dy: min(1, rect.height * 0.1))
-        func text(_ r: CGRect) -> String {
-            guard r.width > 2 else { return "" }
-            return TextContext.normalize(page.selection(for: r)?.string ?? "")
-        }
-        var left = text(CGRect(x: box.minX, y: band.minY, width: rect.minX - 2 - box.minX, height: band.height))
-        var right = text(CGRect(x: rect.maxX + 2, y: band.minY, width: box.maxX - rect.maxX - 2, height: band.height))
-        if left.count > 160 { left = "…" + String(left.suffix(160)) }
-        if right.count > 160 { right = String(right.prefix(160)) + "…" }
-        guard left.count + right.count >= 2 else { return nil }
-        return [left, answer, right].filter { !$0.isEmpty }.joined(separator: "   ")
+        PDFCards.rowContext(for: answer, rect: rect, on: page)
     }
 
     /// 한 페이지에서 칠한 비율. 다 칠하면 정작 중요한 게 안 보인다.
@@ -1057,23 +929,11 @@ final class ReaderController: NSObject, ObservableObject {
 
     // MARK: - 가리개 (이미지 가림 카드)
 
-    private func makeOcclusion(_ r: CGRect) -> PDFAnnotation {
-        let a = PDFAnnotation(bounds: r, forType: .square, withProperties: nil)
-        a.color = Theme.occlusion
-        a.interiorColor = Theme.occlusion.withAlphaComponent(0.12)
-        let border = PDFBorder()
-        border.lineWidth = 1.2
-        a.border = border
-        return a
-    }
-
-    private func rect(_ a: CGPoint, _ b: CGPoint) -> CGRect {
-        CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
-    }
+    private func rect(_ a: CGPoint, _ b: CGPoint) -> CGRect { PDFCards.rect(a, b) }
 
     func updateLiveRect(from a: CGPoint, to b: CGPoint, on page: PDFPage, problem: Bool = false) {
         if let l = liveRect { page.removeAnnotation(l) }
-        let ann = problem ? makeProblemBox(rect(a, b), solution: solutionTarget != nil) : makeOcclusion(rect(a, b))
+        let ann = problem ? PDFCards.problemBox(rect(a, b), solution: solutionTarget != nil) : PDFCards.occlusionBox(rect(a, b))
         liveRect = ann
         page.addAnnotation(ann)
     }
@@ -1081,32 +941,12 @@ final class ReaderController: NSObject, ObservableObject {
     func commitOcclusion(from a: CGPoint, to b: CGPoint, on page: PDFPage) {
         if let l = liveRect { page.removeAnnotation(l) }
         liveRect = nil
-        let r = rect(a, b)
-        guard r.width > 6, r.height > 6 else { return }
-        let gid = UUID()
-        let ann = makeOcclusion(r)
-        ann.userName = EngramTag(kind: .occlusion, mark: nil, id: gid).string
-        let card = Card(id: gid, docID: docID, page: pageIndex(page), kind: .occlusion,
-                        mark: nil, prompt: "", answer: "", rect: r)
-        insert([(ann, page)], card: card, action: "가리개")
+        guard let made = PDFCards.occlusion(rect(a, b), docID: docID, page: pageIndex(page)) else { return }
+        insert([(made.annotation, page)], card: made.card, action: "가리개")
         Tutorial.shared.complete(.occlusion)
     }
 
     // MARK: - 문제 카드
-
-    /// 문제 영역 표시: 청록색 점선 테두리 (풀이 영역을 잡을 때는 초록)
-    private func makeProblemBox(_ r: CGRect, solution: Bool = false) -> PDFAnnotation {
-        let a = PDFAnnotation(bounds: r, forType: .square, withProperties: nil)
-        let tint = solution ? NSColor.systemGreen : NSColor.systemTeal
-        a.color = tint
-        a.interiorColor = tint.withAlphaComponent(0.06)
-        let border = PDFBorder()
-        border.lineWidth = 1.4
-        border.style = .dashed
-        border.dashPattern = [5, 3]
-        a.border = border
-        return a
-    }
 
     /// 드래그를 마쳤다: 풀이 영역을 잡는 중이면 그 카드에 붙이고, 아니면 정답을 물어본다
     func commitProblem(from a: CGPoint, to b: CGPoint, on page: PDFPage) {
@@ -1125,13 +965,8 @@ final class ReaderController: NSObject, ObservableObject {
     func createProblem(_ pending: PendingProblem, draft: ProblemDraft, pickSolution: Bool) {
         guard let page = document.page(at: pending.pageIndex) else { return }
         let gid = UUID()
-        let ann = makeProblemBox(pending.rect)
-        ann.userName = EngramTag(kind: .problem, mark: nil, id: gid).string
-        let spec = draft.spec(keeping: nil)
-        let card = Card(id: gid, docID: docID, page: pending.pageIndex, kind: .occlusion, mark: nil,
-                        prompt: draft.trimmedTopic, answer: draft.answerText(spec), rect: pending.rect,
-                        problem: spec)
-        insert([(ann, page)], card: card, action: "문제 카드")
+        let made = PDFCards.problem(pending.rect, draft: draft, docID: docID, page: pending.pageIndex, id: gid)
+        insert([(made.annotation, page)], card: made.card, action: "문제 카드")
         if pickSolution {
             solutionTarget = gid
             tool = .problem
@@ -1160,33 +995,9 @@ final class ReaderController: NSObject, ObservableObject {
         pendingQuestion = PendingQuestion(pageIndex: pageIndex(page), point: p)
     }
 
-    static func parseNote(_ contents: String?) -> (question: String, answer: String) {
-        let s = contents ?? ""
-        if s.hasPrefix("Q. "), let r = s.range(of: "\nA. ") {
-            return (String(s[s.index(s.startIndex, offsetBy: 3)..<r.lowerBound]), String(s[r.upperBound...]))
-        }
-        return (s, "")
-    }
+    static func parseNote(_ contents: String?) -> (question: String, answer: String) { PDFCards.parseNote(contents) }
 
-    private static func noteContents(_ q: String, _ a: String) -> String {
-        a.isEmpty ? q : "Q. \(q)\nA. \(a)"
-    }
-
-    /// 칩 크기에 맞춘 사각형 — 누른 점이 배지 중앙에 오도록, 페이지 밖으로 나가지 않게
-    private func chipRect(question: String, anchor p: CGPoint, on page: PDFPage) -> CGRect {
-        let size = QuestionChip.size(for: question)
-        let h = QuestionChip.height
-        let r = CGRect(x: p.x - h / 2, y: p.y - h / 2, width: size.width, height: size.height)
-        return clamp(r, to: page)
-    }
-
-    private func clamp(_ r: CGRect, to page: PDFPage) -> CGRect {
-        let box = page.bounds(for: .mediaBox)
-        var o = r.origin
-        o.x = min(max(o.x, box.minX + 2), box.maxX - r.width - 2)
-        o.y = min(max(o.y, box.minY + 2), box.maxY - r.height - 2)
-        return CGRect(origin: o, size: r.size)
-    }
+    private func clamp(_ r: CGRect, to page: PDFPage) -> CGRect { PDFCards.clamp(r, to: page) }
 
     func addQuestion(_ question: String, answer: String, at pending: PendingQuestion,
                      shape: QuestionShape = .plain) {
@@ -1199,21 +1010,9 @@ final class ReaderController: NSObject, ObservableObject {
         }
         guard let page = document.page(at: pending.pageIndex) else { return }
 
-        let gid = UUID()
-        let r = chipRect(question: q, anchor: pending.point, on: page)
-        let ann = PDFAnnotation(bounds: r, forType: .text, withProperties: nil)
-        ann.contents = Self.noteContents(q, a)
-        ann.color = a.isEmpty ? QuestionChip.noteTint : QuestionChip.cardTint
-        ann.iconType = a.isEmpty ? .note : .help
-        ann.userName = EngramTag(kind: .question, mark: nil, id: gid).string
-
-        var card: Card?
-        if !a.isEmpty {
-            card = Card(id: gid, docID: docID, page: pending.pageIndex, kind: .question,
-                        mark: nil, prompt: q, answer: a, rect: r)
-            shape.apply(to: &card!)
-        }
-        insert([(ann, page)], card: card, action: shape.actionName)
+        let made = PDFCards.question(q, answer: a, at: pending.point, on: page, pageIndex: pending.pageIndex,
+                                     docID: docID, shape: shape)
+        insert([(made.annotation, page)], card: made.card, action: shape.actionName)
         Tutorial.shared.complete(.question)
     }
 
@@ -1225,9 +1024,7 @@ final class ReaderController: NSObject, ObservableObject {
         let old = Self.parseNote(ann.contents)
         let oldCard = store.card(id: id)
 
-        ann.contents = Self.noteContents(q, a)
-        ann.color = a.isEmpty ? QuestionChip.noteTint : QuestionChip.cardTint
-        ann.iconType = a.isEmpty ? .note : .help
+        PDFCards.style(question: ann, question: q, answer: a)
         let size = QuestionChip.size(for: q)
         ann.bounds = clamp(CGRect(origin: ann.bounds.origin, size: size), to: placed.page)
 
@@ -1378,19 +1175,12 @@ final class ReaderController: NSObject, ObservableObject {
         guard covering else { return }
         covering = false
         guard check else { return }
-        let summary = store.document(docID)?.pageSummaries[coverPage] ?? ""
-        let cards = store.cards(docID: docID).filter { $0.page == coverPage && $0.kind != .occlusion && !$0.isSuspended }
-        guard !cards.isEmpty else { return }
-        recallCheck = RecallCheck(page: coverPage, summary: summary, cards: cards)
+        recallCheck = store.recallCheck(docID: docID, page: coverPage)
     }
 
     /// 비교한 결과를 공부 기록에 남긴다 (복습 일정은 그대로). 놓친 카드를 돌려준다.
     func finishRecallCheck(_ check: RecallCheck, remembered: Set<UUID>) -> [UUID] {
-        let now = Date()
-        for card in check.cards {
-            store.logReview(card, rating: remembered.contains(card.id) ? .good : .again, seconds: 0, kind: .coverWrite, at: now)
-        }
-        return check.cards.map(\.id).filter { !remembered.contains($0) }
+        store.finishRecallCheck(check, remembered: remembered)
     }
 
     // MARK: - 가리기 모드 (능동 회상)
@@ -1398,71 +1188,24 @@ final class ReaderController: NSObject, ObservableObject {
     // 가림막은 "숨김 ↔ 확인" 두 상태를 오간다. 확인한 곳을 다시 누르면 다시 가려지고,
     // ⇧R 로 모두 한 번에 다시 가릴 수 있다. 가리기 모드에서 새로 칠한 형광펜·가리개는 바로 가려진다.
 
-    private func makeMask(for a: PDFAnnotation) -> MaskAnnotation? {
-        // 질문 표시와 문제 영역은 덮지 않는다 (가리기 모드는 칠한 곳·가리개만)
-        guard !(a is MaskAnnotation), let tag = EngramTag(a.userName), tag.kind != .question,
-              tag.kind != .problem else { return nil }
-        let m = MaskAnnotation(bounds: a.bounds, forType: .square, withProperties: nil)
-        m.groupID = tag.id
-        m.color = tag.mark?.solidColor ?? Theme.occlusion
-        return m
-    }
-
     private func applyRecall() {
-        removeMasks { _ in true }
+        masks.removeAll()
         guard recallMode else { return }
-        var toAdd: [(mask: MaskAnnotation, page: PDFPage)] = []
-        for i in 0..<document.pageCount {
-            guard let page = document.page(at: i) else { continue }
-            for a in page.annotations {
-                if let m = makeMask(for: a) { toAdd.append((m, page)) }
-            }
-        }
-        for item in toAdd { item.page.addAnnotation(item.mask) }
-        masks = toAdd
+        masks.cover(document)
         objectWillChange.send()
     }
 
     /// 가리기 모드 중 새로 생긴 형광펜·가리개를 즉시 가린다
     private func maskNew(_ items: [Placed]) {
         guard recallMode else { return }
-        var added: [(mask: MaskAnnotation, page: PDFPage)] = []
-        for it in items {
-            if let m = makeMask(for: it.annotation) {
-                it.page.addAnnotation(m)
-                added.append((m, it.page))
-            }
-        }
-        masks += added
+        let added = masks.cover(new: items)
         if let first = added.first { flash(first.mask.bounds, on: first.page) }
         objectWillChange.send()
     }
 
-    private func removeMasks(where shouldRemove: (MaskAnnotation) -> Bool) {
-        masks.removeAll { item in
-            guard shouldRemove(item.mask) else { return false }
-            item.page.removeAnnotation(item.mask)
-            return true
-        }
-    }
-
-    /// 속성만 바뀐 가림막은 다시 붙여야 화면이 갱신된다
-    private func redraw(_ item: (mask: MaskAnnotation, page: PDFPage)) {
-        item.page.removeAnnotation(item.mask)
-        item.page.addAnnotation(item.mask)
-    }
-
     /// 누른 위치의 가림막 묶음(같은 형광펜의 여러 줄)을 숨김 ↔ 확인으로 뒤집는다
     func toggleMask(at p: CGPoint, on page: PDFPage) -> Bool {
-        guard let hit = masks.last(where: { $0.page == page && $0.mask.bounds.insetBy(dx: -2, dy: -1).contains(p) }) else {
-            return false
-        }
-        let gid = hit.mask.groupID
-        let reveal = !hit.mask.revealed
-        for item in masks where item.mask.groupID == gid {
-            item.mask.revealed = reveal
-            redraw(item)
-        }
+        guard let (gid, reveal) = masks.toggle(at: p, on: page) else { return false }
         objectWillChange.send()
         if reveal {
             Tutorial.shared.complete(.recall)
@@ -1480,10 +1223,7 @@ final class ReaderController: NSObject, ObservableObject {
             return
         }
         recallPrompt = nil
-        for item in masks where item.mask.revealed {
-            item.mask.revealed = false
-            redraw(item)
-        }
+        masks.hideAll()
         objectWillChange.send()
     }
 
@@ -1496,32 +1236,24 @@ final class ReaderController: NSObject, ObservableObject {
 
     /// 가리기 모드에서 떠올렸는지 — 복습 한 번으로 친다 (일정·기록에 들어감). ⌘Z 로 되돌릴 수 있다.
     func rateRecall(_ rating: Rating) {
-        guard let prompt = recallPrompt, let before = store.card(id: prompt.cardID) else {
+        let now = Date()
+        let seconds = min(60, max(0, now.timeIntervalSince(recallClock)))
+        guard let prompt = recallPrompt,
+              let record = store.recordRecall(cardID: prompt.cardID, rating: rating, seconds: seconds, at: now) else {
             recallPrompt = nil
             return
         }
-        let now = Date()
-        let seconds = min(60, max(0, now.timeIntervalSince(recallClock)))
         recallClock = now
         recallPrompt = nil
-        recallRated.insert(before.id)
-
-        var card = before
-        let wasNew = card.srs.phase == .new
-        let schedule = !isPractice
-        if schedule {
-            card.srs = Scheduler.next(card, rating, now: now)
-            store.updateCard(card)
-            if wasNew { store.logNewIntroduced(docID: docID, at: now) }
-        }
-        let event = store.logReview(before, rating: rating, seconds: seconds, kind: schedule ? .cover : .cram, at: now)
+        let id = record.before.id
+        recallRated.insert(id)
         undo?.registerUndo(withTarget: self) { target in
-            target.store.undoReview(event, restoring: before, newIntroduced: wasNew && schedule)
-            target.recallRated.remove(before.id)
+            target.store.undoRecall(record)
+            target.recallRated.remove(id)
         }
         undo?.setActionName("떠올리기 기록")
-        if schedule {
-            let next: String? = rating == .again ? nil : Scheduler.label(from: now, to: card.srs.due)
+        if record.scheduled {
+            let next: String? = rating == .again ? nil : Scheduler.label(from: now, to: record.after.srs.due)
             showCoach(.recallSaved(next), force: true)
         }
     }
@@ -1530,13 +1262,9 @@ final class ReaderController: NSObject, ObservableObject {
         recallPrompt = nil
     }
 
-    var hiddenCount: Int {
-        Set(masks.filter { !$0.mask.revealed }.compactMap { $0.mask.groupID }).count
-    }
+    var hiddenCount: Int { masks.hiddenCount }
 
-    var revealedCount: Int {
-        Set(masks.filter { $0.mask.revealed }.compactMap { $0.mask.groupID }).count
-    }
+    var revealedCount: Int { masks.revealedCount }
 
     // MARK: - 필기 페이지
 
@@ -1600,8 +1328,7 @@ final class ReaderController: NSObject, ObservableObject {
         for c in cards { store.removeCard(id: c.id) }
         store.updateDocument(docID) { $0.pageSummaries[index] = nil }
 
-        for item in masks where item.page == page { page.removeAnnotation(item.mask) }
-        masks.removeAll { $0.page == page }
+        masks.remove { $0.page == page }
 
         document.removePage(at: index)
         var secs = clock.pageSeconds
@@ -1811,7 +1538,7 @@ final class ReaderController: NSObject, ObservableObject {
     private func replacePages(_ made: [(page: PDFPage, data: Data)]) {
         let keep = currentPage
         recallPrompt = nil
-        removeMasks { _ in true }
+        masks.removeAll()
         for c in chips { c.page.removeAnnotation(c.chip) }
         chips = []
 
@@ -1889,7 +1616,7 @@ final class ReaderController: NSObject, ObservableObject {
             return
         }
         // 화면 전용 주석은 떼고 저장한 뒤 다시 붙인다 (같은 런루프 안이라 깜빡임 없음)
-        let transient = masks + flashes
+        let transient = masks.items + flashes
         for t in transient { t.page.removeAnnotation(t.mask) }
         let shownChips = chips
         for c in shownChips {
