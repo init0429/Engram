@@ -20,7 +20,7 @@ struct ProfileTests {
     func buttons() {
         for e in StudyProfile.Experience.allCases {
             let rec = ProfileRecommendation(StudyProfile(stage: .highGeneral, grade: 2, experience: e))
-            #expect(rec.twoButtons == (e == .none))
+            #expect(rec.twoButtons == (e == .beginner))
         }
     }
 
@@ -48,7 +48,7 @@ struct ProfileTests {
 
     @Test("저장했다 읽어도 같고, 요약 문장이 읽힌다")
     func codableAndSummary() throws {
-        let p = StudyProfile(stage: .highVocational, grade: 2, field: .electric, experience: .some,
+        let p = StudyProfile(stage: .highVocational, grade: 2, field: .electric, experience: .tried,
                              minutesPerDay: 45, createdAt: t0)
         let back = try JSONDecoder().decode(StudyProfile.self, from: JSONEncoder().encode(p))
         #expect(back == p)

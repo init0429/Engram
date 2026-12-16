@@ -63,14 +63,14 @@ public struct StudyProfile: Codable, Equatable, Sendable {
 
     /// 간격 복습을 써 본 적
     public enum Experience: String, Codable, Sendable, CaseIterable, Identifiable {
-        case none, some, regular
+        case beginner, tried, regular
 
         public var id: String { rawValue }
 
         public var label: String {
             switch self {
-            case .none: return "처음이에요"
-            case .some: return "조금 써 봤어요"
+            case .beginner: return "처음이에요"
+            case .tried: return "조금 써 봤어요"
             case .regular: return "자주 써요 (Anki 같은 앱)"
             }
         }
@@ -87,7 +87,7 @@ public struct StudyProfile: Codable, Equatable, Sendable {
     public var createdAt: Date
 
     public init(stage: Stage, grade: Int? = nil, goals: Set<Goal>? = nil, field: VocationalField? = nil,
-                experience: Experience = .none, minutesPerDay: Int = 30, createdAt: Date = Date()) {
+                experience: Experience = .beginner, minutesPerDay: Int = 30, createdAt: Date = Date()) {
         self.stage = stage
         self.grade = stage.grades.flatMap { range in grade.map { min(max($0, range.lowerBound), range.upperBound) } }
         self.goals = goals ?? StudyProfile.defaultGoals(stage: stage, grade: grade)
@@ -175,7 +175,7 @@ public struct ProfileRecommendation: Equatable, Sendable {
     public init(_ profile: StudyProfile) {
         newPerDay = ProfileRecommendation.newPerDay(minutes: profile.minutesPerDay)
         // 간격 복습이 처음이면 '어려움·쉬움'을 고를 기준이 아직 없다. 다시 / 알았어요 둘로 시작한다.
-        twoButtons = profile.experience == .none
+        twoButtons = profile.experience == .beginner
     }
 
     /// 하루 시간 안에 새 카드와, 그 카드들이 쌓여서 생기는 복습까지 들어가도록 새 카드 수를 정한다.

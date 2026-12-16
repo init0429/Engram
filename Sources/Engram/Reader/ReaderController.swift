@@ -784,6 +784,14 @@ final class ReaderController: NSObject, ObservableObject {
     /// force: 설정에서 도움말을 꺼도 보여 줄 것 (오류 안내, 기록 확인)
     func showCoach(_ note: CoachNote, force: Bool = false) {
         guard force || StudySettings.shared.coaching else { return }
+        // 공부 방법 코치는 익숙해지면 줄인다 (전문성 역전 효과)
+        switch note {
+        case .longCloze, .dense:
+            let level = StudySettings.shared.guidanceLevel(reviews: Store.shared.reviewLog.count)
+            guard force || Guidance.showsStrategyCoach(level) else { return }
+        default:
+            break
+        }
         coach = note
         let token = UUID()
         coachToken = token

@@ -654,7 +654,7 @@ struct ReviewView: View {
             ScrollView {
                 VStack(spacing: 18) {
                     Spacer(minLength: 16)
-                    if subject(card) != nil {
+                    if subject(card) != nil, Guidance.showsStageTrail(guidance) {
                         let trail = trailSteps(st)
                         StageTrail(steps: trail.steps, current: trail.current)
                     }
@@ -686,6 +686,10 @@ struct ReviewView: View {
         }
         .id(card.id)
     }
+
+    /// 안내 수준 — 복습이 쌓이면 단계 표시와 단축키 안내를 줄인다
+    private var guidance: GuidanceLevel { settings.guidanceLevel(reviews: store.reviewLog.count) }
+    private var keyHints: Bool { settings.showsKeyHints(reviews: store.reviewLog.count) }
 
     /// 이 카드의 단계와 지금 위치
     private func trailSteps(_ st: ReviewStyle) -> (steps: [String], current: Int) {
@@ -936,9 +940,11 @@ struct ReviewView: View {
                     .controlSize(.large)
                     .keyboardShortcut(.space, modifiers: [])
                 }
-                Text("다 풀면 스페이스를 눌러 풀이와 비교해요")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if keyHints {
+                    Text("다 풀면 스페이스를 눌러 풀이와 비교해요")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         case .recall:
             recallControls(st)
@@ -967,11 +973,13 @@ struct ReviewView: View {
                                           : KeyboardShortcut(KeyEquivalent(Character(String(c.rawValue))), modifiers: []))
                     }
                 }
-                Text(focus == .answer
-                     ? "다 쓰고 ↩를 누른 다음, 얼마나 확실한지 고르면 정답이 보여요"
-                     : "떠올린 답이 얼마나 확실한지 고르면 정답이 보여요 (1~3, 스페이스는 '아마도')")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if keyHints {
+                    Text(focus == .answer
+                         ? "다 쓰고 ↩를 누른 다음, 얼마나 확실한지 고르면 정답이 보여요"
+                         : "떠올린 답이 얼마나 확실한지 고르면 정답이 보여요 (1~3, 스페이스는 '아마도')")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 // 습관대로 스페이스를 눌러도 넘어가게 ('아마도'로 친다)
                 if focus != .answer {
                     Button("") { reveal(.maybe) }
@@ -992,9 +1000,11 @@ struct ReviewView: View {
                 .controlSize(.large)
                 .keyboardShortcut(.space, modifiers: [])
 
-                Text("답을 먼저 떠올려 보고 스페이스를 누르세요")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if keyHints {
+                    Text("답을 먼저 떠올려 보고 스페이스를 누르세요")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
 
                 // ↩ 로도 공개
                 Button("") { reveal() }

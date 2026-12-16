@@ -180,16 +180,42 @@ struct SettingsView: View {
                 Toggle("두 버튼으로 평가하기 (다시 / 알았어요)", isOn: $study.twoButtons)
                 Toggle("가리기 모드에서 떠올렸는지 기록하기", isOn: $study.recallFeedback)
                 Toggle("한 줄 정리를 쓸 때 페이지 덮기", isOn: $study.coverWhileSummarizing)
-                Toggle("공부 도움말 보이기", isOn: $study.coaching)
             } header: {
                 Text("떠올리기")
             } footer: {
-                Text("답을 써 보면 속으로만 떠올릴 때보다 오래 남고, 보면서 정리하면 아는 느낌만 들기 쉬워요. 두 버튼으로 해도 일정은 잘 잡혀요. 도움말은 빈칸이 너무 길거나 한 페이지를 너무 많이 칠했을 때 알려 줘요.")
+                Text("답을 써 보면 속으로만 떠올릴 때보다 오래 남고, 보면서 정리하면 아는 느낌만 들기 쉬워요. 두 버튼으로 해도 일정은 잘 잡혀요.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            Section {
+                Picker("안내", selection: guidanceMode) {
+                    Text("복습이 쌓이면 줄이기").tag(0)
+                    Text("늘 자세히").tag(1)
+                    Text("끄기").tag(2)
+                }
+                LabeledContent("지금", value: "\(study.guidanceLevel(reviews: reviewCount).label) · 복습 \(reviewCount)번")
+            } header: {
+                Text("안내")
+            } footer: {
+                Text("처음에는 복습 단계, 단축키, 칠하기 도움말(빈칸이 너무 길다, 너무 많이 칠했다)을 자세히 보여 줘요. 익숙해지면 이런 안내가 오히려 방해가 돼서 복습이 쌓일수록 줄여요. 프로필에서 간격 복습을 써 봤다고 하면 조금 더 일찍 줄여요.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .formStyle(.grouped)
+    }
+
+    private var reviewCount: Int { Store.shared.reviewLog.count }
+
+    /// 0 자동, 1 늘 자세히, 2 끄기
+    private var guidanceMode: Binding<Int> {
+        Binding(get: { study.coaching ? (study.guidanceAuto ? 0 : 1) : 2 },
+                set: { mode in
+                    study.coaching = mode != 2
+                    study.guidanceAuto = mode == 0
+                })
     }
 
     // MARK: 과목

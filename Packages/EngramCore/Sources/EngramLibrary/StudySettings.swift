@@ -35,8 +35,10 @@ public final class StudySettings: ObservableObject {
     @Published public var recallFeedback: Bool { didSet { defaults.set(recallFeedback, forKey: "study.recallFeedback") } }
     /// '내 말로 한 줄'을 처음 쓸 때 페이지를 덮는다
     @Published public var coverWhileSummarizing: Bool { didSet { defaults.set(coverWhileSummarizing, forKey: "study.coverSummary") } }
-    /// 빈칸이 너무 길거나 너무 많이 칠했을 때 알려 준다
+    /// 빈칸이 너무 길거나 너무 많이 칠했을 때 알려 준다. 끄면 안내를 꼭 필요한 것만 남긴다.
     @Published public var coaching: Bool { didSet { defaults.set(coaching, forKey: "study.coaching") } }
+    /// 복습이 쌓이면 안내를 저절로 줄인다 (끄면 늘 자세히)
+    @Published public var guidanceAuto: Bool { didSet { defaults.set(guidanceAuto, forKey: "study.guidanceAuto") } }
     /// 과목을 정하지 않은 문서의 복습 순서 (섞어서 / 문서 위에서부터)
     @Published public var reviewOrder: ReviewOrder { didSet { defaults.set(reviewOrder.rawValue, forKey: "study.reviewOrder") } }
     /// 외국어 질문 카드를 뒤집어서 (뜻 보고 낱말 떠올리기)
@@ -77,6 +79,20 @@ public final class StudySettings: ObservableObject {
     public func apply(_ rec: ProfileRecommendation, newPerDay applyNew: Bool, twoButtons applyButtons: Bool) {
         if applyNew { newPerDay = rec.newPerDay }
         if applyButtons { twoButtons = rec.twoButtons }
+    }
+
+    // MARK: 안내 수준
+
+    /// 지금 안내 수준. 도움말을 끄면 꼭 필요한 것만, 자동으로 줄이지 않으면 늘 자세히.
+    public func guidanceLevel(reviews: Int) -> GuidanceLevel {
+        guard coaching else { return .minimal }
+        guard guidanceAuto else { return .full }
+        return Guidance.level(experience: profile?.experience, reviews: reviews)
+    }
+
+    /// '스페이스를 누르세요' 같은 단축키 안내를 보일지
+    public func showsKeyHints(reviews: Int) -> Bool {
+        coaching && Guidance.showsKeyHints(reviews: reviews, level: guidanceLevel(reviews: reviews))
     }
 
     // MARK: 공부 계획 (언제, 어디서)
@@ -122,6 +138,7 @@ public final class StudySettings: ObservableObject {
         _recallFeedback = Published(initialValue: d.object(forKey: "study.recallFeedback") as? Bool ?? true)
         _coverWhileSummarizing = Published(initialValue: d.object(forKey: "study.coverSummary") as? Bool ?? true)
         _coaching = Published(initialValue: d.object(forKey: "study.coaching") as? Bool ?? true)
+        _guidanceAuto = Published(initialValue: d.object(forKey: "study.guidanceAuto") as? Bool ?? true)
         _reviewOrder = Published(initialValue: ReviewOrder(rawValue: d.string(forKey: "study.reviewOrder") ?? "") ?? .shuffled)
         _languageReverse = Published(initialValue: d.bool(forKey: "study.languageReverse"))
         _subjectStages = Published(initialValue: d.bool(forKey: "study.subjectStages"))

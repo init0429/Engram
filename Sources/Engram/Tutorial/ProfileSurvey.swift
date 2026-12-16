@@ -17,7 +17,7 @@ struct ProfileSurveySheet: View {
     @State private var goals: Set<StudyProfile.Goal> = []
     @State private var goalsTouched = false
     @State private var field: VocationalField?
-    @State private var experience: StudyProfile.Experience = .none
+    @State private var experience: StudyProfile.Experience = .beginner
     @State private var minutes = 30
     @State private var applyNewPerDay = true
     @State private var applyButtons = true
