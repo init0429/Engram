@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppState.shared.dropStaleReaders(note.userInfo?["ids"] as? [UUID] ?? [])
         }
         CloudSync.shared.start()
+        // 며칠 쉬고 돌아왔으면 밀린 복습을 며칠에 나눈다
+        Store.shared.updateComeback()
         // 새 버전 알림: 켜자마자 부르지 않고 조금 뒤에, 하루에 한 번만 확인한다
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(5))
@@ -25,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         CloudSync.shared.syncSoon(after: 1)
+        Store.shared.updateComeback()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {

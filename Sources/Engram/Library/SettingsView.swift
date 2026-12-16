@@ -131,6 +131,27 @@ struct SettingsView: View {
             FSRSTuningSection(study: study, tuning: FSRSTuning.shared)
 
             Section {
+                Toggle("날마다 복습 양을 고르게 펴기", isOn: $study.loadBalance)
+                LabeledContent("쉬는 요일") {
+                    HStack(spacing: 4) {
+                        ForEach(StudySettings.weekOrder, id: \.self) { d in
+                            Toggle(StudySettings.dayName(d), isOn: Binding(
+                                get: { study.restDays.contains(d) },
+                                set: { on in
+                                    if on { study.restDays.insert(d) } else { study.restDays.remove(d) }
+                                }))
+                            .toggleStyle(.button)
+                            .controlSize(.small)
+                        }
+                    }
+                }
+            } header: {
+                Text("복습 날짜")
+            } footer: {
+                Text("다음 복습 날을 정할 때, 원래 조금씩 흔들어 주던 범위(며칠) 안에서 복습이 적은 날을 골라요. 쉬는 요일을 고르면 다른 날로 옮길 수 있을 때 그날에는 복습을 잡지 않아요. 며칠 쉬고 돌아와 밀린 복습이 많으면 며칠에 나눠서, 잊었을 것 같은 카드부터 내요.")
+            }
+
+            Section {
                 Stepper(value: $study.dailyGoal, in: 0...500, step: 5) {
                     HStack {
                         Text("하루 복습 목표")

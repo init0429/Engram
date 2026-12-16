@@ -45,6 +45,22 @@ public final class StudySettings: ObservableObject {
     }
     /// 한 달에 한 번, 또는 기록이 두 배가 되면 저절로 다시 맞춘다
     @Published public var fsrsAutoFit: Bool { didSet { defaults.set(fsrsAutoFit, forKey: "study.fsrsAutoFit") } }
+    /// 날마다 복습 양을 고르게 편다 (간격 흔들기 범위 안에서 복습이 적은 날을 고른다)
+    @Published public var loadBalance: Bool { didSet { defaults.set(loadBalance, forKey: "study.loadBalance") } }
+    /// 쉬는 요일 (1 = 일요일 … 7 = 토요일). 다른 날로 옮길 수 있으면 이날에는 복습을 잡지 않는다.
+    @Published public var restDays: Set<Int> {
+        didSet { defaults.set(Array(restDays).sorted(), forKey: "study.restDays") }
+    }
+    /// 복귀 모드: 며칠 쉬고 돌아와 밀린 복습을 며칠에 나눠서 낸다 (끝나면 nil)
+    @Published public var comeback: ComebackPlan? {
+        didSet {
+            if let comeback, let data = try? JSONEncoder().encode(comeback) {
+                defaults.set(data, forKey: "study.comeback")
+            } else {
+                defaults.removeObject(forKey: "study.comeback")
+            }
+        }
+    }
     /// 사진을 가져올 때 글자를 인식해 형광펜·검색이 되게 할지
     @Published public var recognizeText: Bool { didSet { defaults.set(recognizeText, forKey: "import.ocr") } }
 
@@ -161,6 +177,12 @@ public final class StudySettings: ObservableObject {
             try? JSONDecoder().decode(FSRSFitRecord.self, from: $0)
         })
         _fsrsAutoFit = Published(initialValue: d.object(forKey: "study.fsrsAutoFit") as? Bool ?? true)
+        _loadBalance = Published(initialValue: d.object(forKey: "study.loadBalance") as? Bool ?? true)
+        let rest = (d.array(forKey: "study.restDays") as? [Int]) ?? []
+        _restDays = Published(initialValue: Set(rest.filter { (1...7).contains($0) }))
+        _comeback = Published(initialValue: d.data(forKey: "study.comeback").flatMap {
+            try? JSONDecoder().decode(ComebackPlan.self, from: $0)
+        })
         Scheduler.parameters = fitted ?? FSRS.defaultParameters
 
         _typeAnswers = Published(initialValue: d.bool(forKey: "study.typeAnswers"))

@@ -32,6 +32,7 @@ struct EngramPadApp: App {
             switch new {
             case .active:
                 CloudSync.shared.syncSoon(after: 1)
+                Store.shared.updateComeback()
             case .background:
                 NotificationCenter.default.post(name: PadReaderModel.saveAll, object: nil)
                 Store.shared.saveNow()

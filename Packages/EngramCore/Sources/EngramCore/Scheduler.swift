@@ -59,9 +59,12 @@ public enum Scheduler {
     }
 
     /// 카드를 평가한 다음 일정. 간격 흔들기는 카드 ID·복습 횟수로 정해져서 미리 보기와 실제가 같다.
-    public static func schedule(_ card: Card, _ rating: Rating, now: Date, retention: Double) -> SRSState {
+    /// balancer 를 주면 흔들기 범위 안에서 복습이 적은 날(쉬는 요일이 아닌 날)을 고른다.
+    public static func schedule(_ card: Card, _ rating: Rating, now: Date, retention: Double,
+                                balancer: LoadBalancer? = nil) -> SRSState {
         var rng = SeededGenerator(card: card.id, reps: card.srs.reps)
-        return fsrs(retention: retention).review(card.srs, rating, now: now, using: &rng)
+        let pick = balancer.map { b in { (range: ClosedRange<Int>, u: Double) -> Int in b.pick(range, from: now, u: u) } }
+        return fsrs(retention: retention).review(card.srs, rating, now: now, using: &rng, pickDays: pick)
     }
 
     /// 카드 없이 상태만으로 (간격 흔들기는 무작위)

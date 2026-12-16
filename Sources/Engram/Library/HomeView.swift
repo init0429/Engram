@@ -14,6 +14,7 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 30) {
                     greeting
+                    comebackBanner
                     stats
                     exams
                     // 한 주가 16pt — 폭에 맞춰 최대 1년까지 보여 준다
@@ -84,6 +85,36 @@ struct HomeView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.08)))
+        }
+    }
+
+    // MARK: 복귀 모드
+
+    /// 며칠 쉬고 돌아왔을 때: 밀린 복습을 며칠에 나눠서 낸다고 알린다
+    @ViewBuilder
+    private var comebackBanner: some View {
+        if let plan = settings.comeback, let share = store.comebackShare() {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "sunrise")
+                    .font(.title2)
+                    .foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(plan.daysAway)일 만이에요. 천천히 다시 시작해요")
+                        .font(.headline)
+                    Text(share > 0
+                         ? "밀린 복습 \(plan.backlog)장을 \(plan.days())일에 나눠서, 오늘은 잊었을 것 같은 카드부터 \(share)장만 해요. 그동안 새 카드는 쉬어요."
+                         : "오늘 몫을 다 했어요. 남은 복습은 내일 다시 나눠서 내요.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Button("오늘 다 할래요") { store.endComeback() }
+                    .controlSize(.small)
+                    .help("나누지 않고 밀린 복습을 지금 다 내요")
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.08)))
         }
     }
 

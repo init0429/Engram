@@ -139,8 +139,11 @@ public struct FSRS: Sendable, Equatable {
     private static let day: TimeInterval = 86_400
 
     /// 카드를 rating 으로 평가한 다음 상태. reps 는 1 늘고, 복습 단계에서 잊으면 lapses 도 1 는다.
+    /// - Parameter pickDays: 흔들기 범위(일)와 0..<1 난수를 받아 날을 고른다 (날마다 복습 양을 고르게 펼 때).
+    ///   없으면 범위 안에서 고르게 흔든다 (py-fsrs 와 같다).
     public func review<G: RandomNumberGenerator>(_ state: SRSState, _ rating: Rating, now: Date,
-                                                 using rng: inout G) -> SRSState {
+                                                 using rng: inout G,
+                                                 pickDays: ((ClosedRange<Int>, Double) -> Int)? = nil) -> SRSState {
         var s = state
         s.reps += 1
 
@@ -201,7 +204,14 @@ public struct FSRS: Sendable, Equatable {
         }
 
         if enableFuzz, s.phase == .review, let days = intervalDays {
-            interval = Double(fuzzed(days: days, using: &rng)) * FSRS.day
+            if let pickDays {
+                let range = fuzzRange(days: days)
+                let u = Double.random(in: 0..<1, using: &rng)
+                let picked = min(max(pickDays(range, u), range.lowerBound), range.upperBound)
+                interval = Double(picked) * FSRS.day
+            } else {
+                interval = Double(fuzzed(days: days, using: &rng)) * FSRS.day
+            }
         }
         s.due = now.addingTimeInterval(interval)
         s.lastReview = now

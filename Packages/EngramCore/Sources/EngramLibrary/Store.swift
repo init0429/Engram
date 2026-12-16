@@ -453,9 +453,61 @@ public final class Store: ObservableObject {
     public var newToday: Int { newIntroduced[Store.dayKey(Date())] ?? 0 }
 
     /// 지금 복습할 카드 — 보류 제외, 새 카드는 하루 한도까지만 (오래된 것부터).
-    /// 범위를 정하지 않으면 연습 문서 카드는 빠진다.
+    /// 범위를 정하지 않으면 연습 문서 카드는 빠지고, 복귀 모드면 오늘 몫만 (잊었을 것 같은 카드부터) 낸다.
     public func dueCards(now: Date = Date(), docIDs: Set<UUID>?) -> [Card] {
-        DueCards.select(from: cards, now: now, docIDs: docIDs, practiceIDs: practiceIDs, newSlotsLeft: newSlotsLeft)
+        let due = DueCards.select(from: cards, now: now, docIDs: docIDs, practiceIDs: practiceIDs,
+                                  newSlotsLeft: newSlotsLeft)
+        if docIDs == nil, let share = comebackShare(due: due, now: now) {
+            return DueCards.comebackSelection(due, share: share, now: now)
+        }
+        return due
+    }
+
+    // MARK: 복귀 모드
+
+    /// 복귀 모드면 오늘 낼 장수 (아니면 nil)
+    public func comebackShare(now: Date = Date()) -> Int? {
+        let due = DueCards.select(from: cards, now: now, docIDs: nil, practiceIDs: practiceIDs, newSlotsLeft: 0)
+        return comebackShare(due: due, now: now)
+    }
+
+    private func comebackShare(due: [Card], now: Date) -> Int? {
+        guard let plan = StudySettings.shared.comeback else { return nil }
+        return Comeback.todayShare(plan, dueReviews: due.filter { $0.srs.phase == .review }.count,
+                                   doneToday: scheduledReviewsToday(now: now), now: now)
+    }
+
+    /// 오늘 일정대로 푼 복습 수 (복습·가리기)
+    public func scheduledReviewsToday(now: Date = Date()) -> Int {
+        let start = Calendar.current.startOfDay(for: now)
+        var n = 0
+        for e in reviewLog.reversed() {
+            if e.date < start { break }
+            if e.effectiveKind.affectsSchedule, !isPractice(e.docID) { n += 1 }
+        }
+        return n
+    }
+
+    /// 앱을 켜거나 다시 볼 때: 며칠 쉬고 돌아왔으면 복귀 모드를 시작하고, 기간이 끝났으면 끝낸다
+    public func updateComeback(now: Date = Date()) {
+        let settings = StudySettings.shared
+        let due = DueCards.select(from: cards, now: now, docIDs: nil, practiceIDs: practiceIDs, newSlotsLeft: 0)
+            .filter { $0.srs.phase == .review }.count
+        if let plan = settings.comeback {
+            if now >= plan.until || due == 0 { settings.comeback = nil }
+            return
+        }
+        // 기록은 보통 시간순이지만 동기화로 합친 기록도 있어 가장 늦은 때를 찾는다
+        let lastStudy = reviewLog.lazy.filter { !self.isPractice($0.docID) }.map(\.date).max()
+        let typical = Comeback.typicalDaily(activity: activity, now: now, key: Store.dayKey)
+            ?? max(StudySettings.shared.dailyGoal, Comeback.minDaily)
+        settings.comeback = Comeback.plan(dueReviews: due, lastStudy: lastStudy, typicalDaily: typical, now: now)
+    }
+
+    /// 복귀 모드를 그만두고 밀린 것을 한 번에 낸다
+    public func endComeback() {
+        StudySettings.shared.comeback = nil
+        objectWillChange.send()
     }
 
     public func dueCards(now: Date = Date(), docID: UUID? = nil) -> [Card] {
