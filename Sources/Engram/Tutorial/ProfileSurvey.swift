@@ -9,7 +9,7 @@ struct ProfileSurveySheet: View {
 
     @ObservedObject private var study = StudySettings.shared
 
-    private enum Page: Int, CaseIterable { case stage, goals, field, habit, result }
+    private enum Page: Int, CaseIterable { case stage, goals, field, habit, folders, result }
 
     @State private var page: Page = .stage
     @State private var stage: StudyProfile.Stage?
@@ -21,6 +21,10 @@ struct ProfileSurveySheet: View {
     @State private var minutes = 30
     @State private var applyNewPerDay = true
     @State private var applyButtons = true
+    @State private var applyStages = false
+    /// 만들 폴더 이름 (과정이 바뀌면 기본값으로 다시 고른다)
+    @State private var chosenFolders: Set<String> = []
+    @State private var chosenFor: [String] = []
 
     init(initial: StudyProfile? = nil, onDone: @escaping () -> Void) {
         self.initial = initial
@@ -36,9 +40,27 @@ struct ProfileSurveySheet: View {
         }
     }
 
-    /// 이 사람에게 묻는 쪽들 (전공 분야는 특성화고·마이스터고만)
+    /// 이 사람에게 묻는 쪽들 (전공 분야는 특성화고·마이스터고만, 폴더는 맞는 과정이 있을 때만)
     private var pages: [Page] {
-        Page.allCases.filter { $0 != .field || stage?.asksField == true }
+        Page.allCases.filter {
+            switch $0 {
+            case .field: return stage?.asksField == true
+            case .folders: return !presets.isEmpty
+            default: return true
+            }
+        }
+    }
+
+    private var presets: [StudyPreset] {
+        profile.map(StudyPreset.recommended(for:)) ?? []
+    }
+
+    private var existingFolderNames: Set<String> {
+        Set(Store.shared.folders.map { StudyPreset.normalized($0.name) })
+    }
+
+    private var foldersToCreate: [StudyPreset.FolderPlan] {
+        StudyPreset.foldersToCreate(from: presets, chosen: chosenFolders, existing: Store.shared.folders.map(\.name))
     }
 
     private var profile: StudyProfile? {
@@ -52,7 +74,7 @@ struct ProfileSurveySheet: View {
         case .stage: return stage != nil
         case .goals: return !goals.isEmpty && (stage?.grades == nil || grade != nil)
         case .field: return field != nil
-        case .habit, .result: return true
+        case .habit, .folders, .result: return true
         }
     }
 
@@ -64,6 +86,7 @@ struct ProfileSurveySheet: View {
                 case .goals: goalsPage
                 case .field: fieldPage
                 case .habit: habitPage
+                case .folders: foldersPage
                 case .result: resultPage
                 }
             }
@@ -191,6 +214,65 @@ struct ProfileSurveySheet: View {
         }
     }
 
+    private var foldersPage: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            heading("이 폴더로 시작할까요?",
+                    "과목마다 폴더를 만들어 둘게요. 고른 것만 만들고, 이름은 나중에 바꿀 수 있어요.")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(presets) { preset in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(preset.title).font(.headline)
+                            Text(preset.detail)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            ForEach(Array(preset.rows.enumerated()), id: \.offset) { _, row in
+                                if let group = row.group {
+                                    HStack(spacing: 8) {
+                                        Text(group)
+                                            .frame(width: 190, alignment: .leading)
+                                        ForEach(row.folders) { f in
+                                            folderChip(f, title: f.shortName)
+                                                .frame(width: 110)
+                                        }
+                                    }
+                                } else {
+                                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)],
+                                              alignment: .leading, spacing: 8) {
+                                        ForEach(row.folders) { f in
+                                            folderChip(f, title: f.name)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.bottom, 8)
+            }
+        }
+        .onAppear(perform: chooseDefaultFolders)
+    }
+
+    private func folderChip(_ f: StudyPreset.FolderPlan, title: String) -> some View {
+        let exists = existingFolderNames.contains(StudyPreset.normalized(f.name))
+        return Chip(title: exists ? "\(title) (있음)" : title,
+                    selected: !exists && chosenFolders.contains(f.name), wide: true) {
+            if chosenFolders.contains(f.name) { chosenFolders.remove(f.name) } else { chosenFolders.insert(f.name) }
+        }
+        .disabled(exists)
+        .help(f.subject.map { "과목: \($0.label)" } ?? "")
+    }
+
+    /// 과정이 바뀌었을 때만 기본값으로 다시 고른다 (이전으로 갔다 와도 고른 것을 지키게)
+    private func chooseDefaultFolders() {
+        let ids = presets.map(\.id)
+        guard ids != chosenFor else { return }
+        chosenFor = ids
+        chosenFolders = Set(presets.flatMap(\.folders).filter(\.defaultOn).map(\.name))
+    }
+
     private var resultPage: some View {
         VStack(alignment: .leading, spacing: 14) {
             heading("이렇게 맞춰 둘게요", profile?.summary ?? "")
@@ -209,7 +291,18 @@ struct ProfileSurveySheet: View {
                                         ? "처음에는 '어려움'과 '쉬움'을 고를 기준이 없어요. 기억났는지만 고르면 돼요."
                                         : "익숙하다면 네 단계로 고를수록 일정이 더 잘 맞아요.")
                     }
-                    if rec.newPerDay == study.newPerDay && rec.twoButtons == study.twoButtons {
+                    let create = foldersToCreate
+                    if !create.isEmpty {
+                        Label("폴더 \(create.count)개 만들기: \(create.prefix(4).map(\.name).joined(separator: ", "))\(create.count > 4 ? " 외 \(create.count - 4)개" : "")",
+                              systemImage: "folder.badge.plus")
+                            .fixedSize(horizontal: false, vertical: true)
+                        if !study.subjectStages, create.contains(where: { $0.subject != nil }) {
+                            RecommendRow(isOn: $applyStages,
+                                         title: "과목별 복습 단계 켜기",
+                                         detail: "수학은 섞어서 풀고, 과학은 확신도를 고르는 것처럼 과목에 맞는 순서로 복습해요. 처음이라면 꺼 두고 익숙해진 뒤에 켜도 돼요.")
+                        }
+                    }
+                    if rec.newPerDay == study.newPerDay && rec.twoButtons == study.twoButtons && create.isEmpty {
                         Label("지금 설정이 이미 잘 맞아요.", systemImage: "checkmark.circle")
                             .foregroundStyle(.secondary)
                     }
@@ -266,9 +359,28 @@ struct ProfileSurveySheet: View {
         let rec = ProfileRecommendation(profile)
         study.apply(rec, newPerDay: applyNewPerDay && rec.newPerDay != study.newPerDay,
                     twoButtons: applyButtons && rec.twoButtons != study.twoButtons)
+        createFolders()
         study.profile = profile
         study.profileAsked = true
         onDone()
+    }
+}
+
+extension ProfileSurveySheet {
+    /// 고른 폴더를 만들고 과목을 연결한다
+    fileprivate func createFolders() {
+        let store = Store.shared
+        let create = foldersToCreate
+        guard !create.isEmpty else { return }
+        var color = store.folders.count
+        for plan in create {
+            let folder = store.addFolder(name: plan.name, colorIndex: color, examDate: nil)
+            color += 1
+            if let subject = plan.subject {
+                store.updateFolder(folder.id) { $0.subject = subject.rawValue }
+            }
+        }
+        if applyStages, create.contains(where: { $0.subject != nil }) { study.subjectStages = true }
     }
 }
 
