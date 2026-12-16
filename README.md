@@ -28,6 +28,7 @@ PDF를 읽으면서 칠하고, 칠한 걸 나중에 가려 놓고 떠올려 보�
 ./build.sh --run      # 맥 앱을 빌드하고 실행
 ./test.sh             # 공유 패키지 단위 테스트
 ./scripts/check-ipad.sh   # iPad 앱 코드 컴파일 검사 (Xcode 없이)
+./scripts/reset-data.sh   # 이 맥의 Engram 데이터를 휴지통으로 (처음 설치한 상태로, --dry-run 으로 미리 보기)
 ```
 
 `build/Engram.app`이 만들어지고 바로 실행돼요. Xcode나 Command Line Tools에 들어 있는 `swift`만 있으면 됩니다. Xcode에서 열고 싶으면 `Package.swift`를 열면 돼요.
