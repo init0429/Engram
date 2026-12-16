@@ -75,6 +75,10 @@ struct ReviewView: View {
     @State private var sureRight = 0
     /// 이번 세션에서 확신했는데 틀린 카드 (다시 나오면 알려 준다)
     @State private var confidentMisses: Set<UUID> = []
+    // 문제 카드: 고른 번호, 채점 결과(스스로 채점이면 nil), 틀린 이유
+    @State private var chosen: Set<Int> = []
+    @State private var problemResult: Bool?
+    @State private var mistake: MistakeReason?
     @FocusState private var focus: Field?
     /// "10분만" 같은 시간 제한
     @State private var sessionStart = Date()
@@ -171,6 +175,24 @@ struct ReviewView: View {
     private func style(_ card: Card) -> ReviewStyle {
         var st = subject(card)?.style(for: card) ?? ReviewStyle()
         if settings.askConfidence { st.confidence = true }
+        // 카드 모양이 정하는 방식: 문제는 번호·답을 내고 채점, 서술형은 글로 쓰기, 순서는 줄 맞추기
+        switch card.variant {
+        case .problem:
+            st.attempt = false
+            st.input = .none
+            st.confidence = false
+            return st
+        case .essay:
+            st.attempt = false
+            st.input = .essay
+            return st
+        case .sequence:
+            st.attempt = false
+            st.input = .parsons
+            return st
+        default:
+            break
+        }
         // 입력 방식을 과목이 정하지 않았으면 '써서 답하기' 설정을 따른다 (종이에 직접 푸는 카드는 빼고)
         if st.input == .none, !st.attempt, settings.typeAnswers, canType(card) { st.input = .line }
         if st.input == .line || st.input == .code, !canType(card) { st.input = .none }
@@ -185,6 +207,18 @@ struct ReviewView: View {
     /// 떠올려야 하는 쪽
     private func expected(_ card: Card) -> String {
         reversed(card) ? card.prompt : card.answer
+    }
+
+    /// 줄 맞추기의 정답 줄: 순서 카드는 단계, 코드 카드는 코드 줄
+    private func solutionLines(_ card: Card) -> [String] {
+        if let steps = card.steps, steps.count >= 2 { return steps }
+        return StudySubject.codeLines(expected(card))
+    }
+
+    /// 입력칸으로 바로 갈지
+    private func typesFirst(_ card: Card, _ st: ReviewStyle) -> Bool {
+        if card.problem?.answerKind == .short { return true }
+        return st.input == .line || st.input == .code || st.input == .essay
     }
 
     // MARK: 큐
@@ -246,6 +280,9 @@ struct ReviewView: View {
         reflect = nil
         confidence = nil
         stuck = false
+        chosen = []
+        problemResult = nil
+        mistake = nil
         guard let card = current else {
             phase = .recall
             parsons = []
@@ -273,7 +310,7 @@ struct ReviewView: View {
 
     private func startStages(_ card: Card) {
         let st = style(card)
-        parsons = st.input == .parsons ? ParsonsBoard.shuffled(StudySubject.codeLines(expected(card))) : []
+        parsons = st.input == .parsons ? ParsonsBoard.shuffled(solutionLines(card)) : []
         if st.plan {
             phase = .plan
             focusSoon(.plan)
@@ -282,7 +319,7 @@ struct ReviewView: View {
             focusSoon(nil)
         } else {
             phase = .recall
-            focusSoon(st.input == .line || st.input == .code ? .answer : nil)
+            focusSoon(typesFirst(card, st) ? .answer : nil)
         }
         shownAt = Date()
     }
@@ -310,7 +347,7 @@ struct ReviewView: View {
             focusSoon(nil)
         } else {
             phase = .recall
-            focusSoon(st.input == .line || st.input == .code ? .answer : nil)
+            focusSoon(typesFirst(card, st) ? .answer : nil)
         }
     }
 
@@ -327,6 +364,13 @@ struct ReviewView: View {
         } else {
             reveal()
         }
+    }
+
+    /// 문제 카드: 고른 번호·쓴 답을 채점하고 정답을 보인다
+    private func submitProblem() {
+        guard phase == .recall, let card = current, let spec = card.problem else { return }
+        problemResult = spec.grade(chosen: chosen, typed: typed)
+        reveal()
     }
 
     private func reveal(_ conf: Confidence? = nil) {
@@ -372,7 +416,8 @@ struct ReviewView: View {
         if rating == .again { forgotten += 1 }
         let kind: ReviewKind = cram ? (request?.pretest == true ? .pretest : .cram) : .review
         let event = store.logReview(card, rating: rating, seconds: thinking, kind: kind,
-                                    confidence: confidence, at: now)
+                                    confidence: confidence,
+                                    mistake: card.problem != nil && rating == .again ? mistake : nil, at: now)
         var newLogged = false
 
         queue.removeAll { $0 == card.id }
@@ -585,7 +630,7 @@ struct ReviewView: View {
 
                 Menu {
                     Button("건너뛰기") { skip() }
-                    if card.kind != .occlusion {
+                    if card.kind != .occlusion || card.problem != nil {
                         Button("카드 고치기…") { editing = card }
                     }
                     Button("보류 (복습에서 빼기)") {
@@ -672,7 +717,7 @@ struct ReviewView: View {
                             .font(.callout)
                             .foregroundStyle(.orange)
                     }
-                    face(card, hideAnswer: st.input == .code)
+                    face(card, hideAnswer: st.input == .code || card.variant == .sequence)
                         .frame(maxWidth: 760)
                     stageBody(card, st)
                         .frame(maxWidth: 760)
@@ -710,7 +755,7 @@ struct ReviewView: View {
         } else {
             switch st.input {
             case .parsons: steps.append("줄 맞추기")
-            case .code, .line: steps.append("써 보기")
+            case .code, .line, .essay: steps.append("써 보기")
             case .none: steps.append(st.confidence ? "떠올리고 확신도 고르기" : "떠올리기")
             }
         }
@@ -729,6 +774,15 @@ struct ReviewView: View {
 
     @ViewBuilder
     private func face(_ card: Card, hideAnswer: Bool) -> some View {
+        if card.problem != nil {
+            ProblemFace(card: card)
+        } else {
+            plainFace(card, hideAnswer: hideAnswer)
+        }
+    }
+
+    @ViewBuilder
+    private func plainFace(_ card: Card, hideAnswer: Bool) -> some View {
         switch card.kind {
         case .question:
             let rev = reversed(card)
@@ -834,9 +888,17 @@ struct ReviewView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .recall:
-            answerInput(card, st)
+            if let spec = card.problem {
+                problemInput(spec)
+            } else {
+                answerInput(card, st)
+            }
         case .revealed, .reflect:
-            backExtras(card, st)
+            if let spec = card.problem {
+                problemBack(card, spec)
+            } else {
+                backExtras(card, st)
+            }
         case .intro, .outro:
             EmptyView()
         }
@@ -871,7 +933,65 @@ struct ReviewView: View {
                     .focused($focus, equals: .answer)
             }
         case .parsons:
-            ParsonsBoard(lines: $parsons, solution: StudySubject.codeLines(expected(card)), locked: false)
+            ParsonsBoard(lines: $parsons, solution: solutionLines(card), locked: false,
+                         monospaced: card.variant != .sequence)
+        case .essay:
+            VStack(alignment: .leading, spacing: 4) {
+                Text("답을 문장으로 써 보세요. 다 쓰면 채점 기준과 견줘 볼 수 있어요.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextEditor(text: $typed)
+                    .font(.system(size: 16))
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 140, maxHeight: 280)
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.05)))
+                    .focused($focus, equals: .answer)
+            }
+        }
+    }
+
+    /// 문제 카드: 번호 고르기, 답 쓰기, 또는 종이에 풀기
+    @ViewBuilder
+    private func problemInput(_ spec: ProblemSpec) -> some View {
+        switch spec.answerKind {
+        case .choice:
+            VStack(spacing: 8) {
+                ChoicePad(options: spec.options, multiple: (spec.choices ?? []).count > 1, chosen: $chosen)
+                if (spec.choices ?? []).count > 1 {
+                    Text("정답이 \((spec.choices ?? []).count)개예요. 모두 고르세요.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        case .short:
+            TextField("", text: $typed, prompt: Text("답을 써 보세요"))
+                .textFieldStyle(.plain)
+                .font(.system(size: 18))
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.05)))
+                .focused($focus, equals: .answer)
+                .onSubmit(submitProblem)
+        case .selfCheck:
+            Label("종이나 필기 페이지에 끝까지 풀어 보세요. 다 풀면 정답과 풀이를 보고 스스로 채점해요.",
+                  systemImage: "pencil.and.outline")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// 문제 카드 뒷면: 결과, 정답·풀이, 틀렸으면 이유
+    @ViewBuilder
+    private func problemBack(_ card: Card, _ spec: ProblemSpec) -> some View {
+        VStack(spacing: 12) {
+            ProblemResultView(card: card, spec: spec, correct: problemResult, typed: typed, chosen: $chosen)
+            if phase == .revealed, problemResult != true {
+                MistakePicker(reason: $mistake)
+            }
+            if card.hasNote, let note = card.note {
+                NoteBox(title: "지난번에 남긴 설명", text: note)
+            }
         }
     }
 
@@ -896,7 +1016,10 @@ struct ReviewView: View {
             case .code:
                 CodeComparison(typed: typed, answer: expected(card))
             case .parsons:
-                ParsonsBoard(lines: $parsons, solution: StudySubject.codeLines(expected(card)), locked: true)
+                ParsonsBoard(lines: $parsons, solution: solutionLines(card), locked: true,
+                             monospaced: card.variant != .sequence)
+            case .essay:
+                RubricCheck(typed: typed, elements: card.rubric ?? [])
             case .none:
                 EmptyView()
             }
@@ -957,9 +1080,17 @@ struct ReviewView: View {
                 }
             }
         case .recall:
-            recallControls(st)
+            if let spec = card.problem {
+                problemControls(spec)
+            } else {
+                recallControls(st)
+            }
         case .revealed:
-            ratingButtons(card)
+            if card.problem != nil {
+                problemRating()
+            } else {
+                ratingButtons(card)
+            }
         case .reflect, .intro, .outro:
             EmptyView()
         }
@@ -1041,9 +1172,86 @@ struct ReviewView: View {
         }
     }
 
+    /// 문제 카드: 채점하기 (스스로 채점하는 문제는 풀이 보기)
+    @ViewBuilder
+    private func problemControls(_ spec: ProblemSpec) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                if spec.answerKind != .selfCheck {
+                    Button("모르겠어요") {
+                        chosen = []
+                        typed = ""
+                        submitProblem()
+                    }
+                    .controlSize(.large)
+                }
+                Button(action: submitProblem) {
+                    Text(spec.answerKind == .selfCheck ? "다 풀었어요" : "채점하기").frame(width: 200)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .keyboardShortcut(.return, modifiers: spec.answerKind == .short ? .command : [])
+                .disabled(spec.answerKind == .choice && chosen.isEmpty)
+            }
+            if keyHints {
+                Text(spec.answerKind == .choice ? "번호를 고르고(1~\(min(spec.options, 9)) 키) ↩를 누르세요"
+                     : spec.answerKind == .short ? "답을 쓰고 ↩를 누르세요" : "다 풀면 ↩를 눌러 풀이를 봐요")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// 문제 카드 평가: 자동 채점이면 결과대로, 스스로 채점이면 맞았는지 고른다
+    @ViewBuilder
+    private func problemRating() -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                switch problemResult {
+                case .some(true):
+                    Button { rate(.hard) } label: { Text("어렵게 맞혔어요").frame(width: 140) }
+                        .controlSize(.large)
+                        .keyboardShortcut("1", modifiers: [])
+                    Button { rate(.good) } label: { Text("다음").frame(width: 160) }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .keyboardShortcut(.return, modifiers: [])
+                    Button { rate(.easy) } label: { Text("쉬웠어요").frame(width: 110) }
+                        .controlSize(.large)
+                        .keyboardShortcut("3", modifiers: [])
+                case .some(false):
+                    Button("채점이 잘못됐어요") { problemResult = true }
+                        .buttonStyle(.link)
+                        .help("답은 맞는데 표기가 달라 틀렸다고 나왔으면 눌러요")
+                    Button { rate(.again) } label: { Text("다음").frame(width: 200) }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .keyboardShortcut(.return, modifiers: [])
+                case .none:
+                    Button { rate(.again) } label: { Text("틀렸어요").frame(width: 150) }
+                        .buttonStyle(.bordered)
+                        .tint(.red)
+                        .controlSize(.large)
+                        .keyboardShortcut("1", modifiers: [])
+                    Button { rate(.good) } label: { Text("맞았어요").frame(width: 150) }
+                        .buttonStyle(.bordered)
+                        .tint(.green)
+                        .controlSize(.large)
+                        .keyboardShortcut("2", modifiers: [])
+                }
+            }
+            if problemResult != true, keyHints {
+                Text("틀린 문제는 잊을 때쯤 다시 나와요. 두 번 넘게 틀리면 카드 보관함의 '틀린 문제'에 모여요.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private func recallHint(_ input: AnswerInput) -> String {
         switch input {
         case .parsons: return "순서를 다 맞추면 ⌘↩를 누르세요"
+        case .essay: return "다 쓰고 ⌘↩를 누르세요. 모르겠으면 비워 둬도 돼요"
         case .code: return "다 쓰고 ⌘↩를 누르세요. 모르겠으면 비워 둬도 돼요"
         default: return "써 보고 ↩를 누르세요. 모르겠으면 비워 두고 ↩"
         }

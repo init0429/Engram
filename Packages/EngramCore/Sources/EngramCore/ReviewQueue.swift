@@ -45,14 +45,17 @@ public enum ReviewQueue {
         var blocks: [(due: Date, cards: [Card])] = []
         func earliest(_ cs: [Card]) -> Date { cs.map(\.srs.due).min() ?? .distantFuture }
         // 과목을 정하지 않은 문서: 지금까지의 기본 복습
+        // 섞어 내는 묶음에서는 문제 카드끼리 같은 유형이 연달아 나오지 않게 한다 (순서대로 내는 묶음은 그대로)
         if !plain.isEmpty {
-            blocks.append((earliest(plain), order == .document ? positionSorted(plain, rank: rank) : mixed(plain, using: &rng)))
+            blocks.append((earliest(plain), order == .document
+                ? positionSorted(plain, rank: rank)
+                : Interleave.problemsSpread(mixed(plain, using: &rng), using: &rng)))
         }
         for s in StudySubject.allCases {
             guard let group = bySubject[s], !group.isEmpty else { continue }
             let ordered: [Card]
             switch s.order {
-            case .interleaved: ordered = spread(mixed(group, using: &rng))
+            case .interleaved: ordered = Interleave.problemsSpread(spread(mixed(group, using: &rng)), using: &rng)
             case .inOrder: ordered = positionSorted(group, rank: rank)
             case .blockedShuffled: ordered = blocked(group, rank: rank, using: &rng)
             }

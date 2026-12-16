@@ -623,10 +623,11 @@ public final class Store: ObservableObject {
     /// 기록은 지우지 않는다 — 내 기록으로 FSRS 를 맞출 때 카드마다 처음부터의 기록이 필요하다.
     @discardableResult
     public func logReview(_ card: Card, rating: Rating, seconds: Double, kind: ReviewKind,
-                          confidence: Confidence? = nil, at date: Date = Date()) -> ReviewEvent? {
+                          confidence: Confidence? = nil, mistake: MistakeReason? = nil,
+                          at date: Date = Date()) -> ReviewEvent? {
         guard !isPractice(card.docID) else { return nil }
         let event = ReviewEvent(cardID: card.id, docID: card.docID, date: date, rating: rating.rawValue,
-                                seconds: seconds, kind: kind, confidence: confidence)
+                                seconds: seconds, kind: kind, confidence: confidence, mistake: mistake)
         activity[Store.dayKey(date), default: 0] += 1
         reviewLog.append(event)
         scheduleSave()

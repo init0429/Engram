@@ -36,7 +36,7 @@ enum Exporter {
                 switch tag.kind {
                 case .highlight:
                     text = TextContext.normalize(page.selection(for: a.bounds)?.string ?? "")
-                case .question, .occlusion:
+                case .question, .occlusion, .problem:
                     text = ""
                 }
                 if entries[tag.id] != nil {
@@ -73,6 +73,12 @@ enum Exporter {
                     }
                 case .occlusion:
                     lines.append("- 가리개 카드")
+                case .problem:
+                    let spec = cardByID[id]?.problem
+                    var line = "- **문제**"
+                    if let topic = spec?.topic, !topic.isEmpty { line += " (\(topic))" }
+                    if let spec { line += " 정답: \(spec.answerText)" }
+                    lines.append(line)
                 }
             }
         }

@@ -5,7 +5,7 @@ import PDFKit
 import SwiftUI
 
 enum Tool: String, CaseIterable, Identifiable {
-    case select, highlight, pen, eraser, occlusion, question
+    case select, highlight, pen, eraser, occlusion, question, problem
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .eraser: return "지우개"
         case .occlusion: return "가리개"
         case .question: return "질문"
+        case .problem: return "문제"
         }
     }
 
@@ -28,6 +29,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .eraser: return "eraser"
         case .occlusion: return "rectangle.dashed"
         case .question: return "questionmark.bubble"
+        case .problem: return "pencil.and.list.clipboard"
         }
     }
 
@@ -39,6 +41,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .eraser: return "E"
         case .occlusion: return "O"
         case .question: return "Q"
+        case .problem: return "X"
         }
     }
 
@@ -49,7 +52,8 @@ enum Tool: String, CaseIterable, Identifiable {
         case .pen: return "자유롭게 필기해요"
         case .eraser: return "필기, 형광펜, 카드를 지워요. 실수했으면 ⌘Z"
         case .occlusion: return "그림이나 수식을 드래그해서 가리면 카드가 돼요"
-        case .question: return "궁금한 걸 적어 두세요. 답까지 쓰면 카드가 돼요"
+        case .question: return "궁금한 걸 적어 두세요. 답까지 쓰면 카드가 돼요. 서술형·순서 카드도 여기서 만들어요"
+        case .problem: return "기출 문제를 드래그해서 잡으면 문제 카드가 돼요. 틀린 문제는 잊을 때쯤 다시 풀어요"
         }
     }
 
@@ -62,6 +66,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case 14: return .eraser     // E
         case 31: return .occlusion  // O
         case 12: return .question   // Q
+        case 7: return .problem     // X
         default: return nil
         }
     }
@@ -75,6 +80,16 @@ struct PendingQuestion: Identifiable {
     var editingID: UUID? = nil
     var question: String = ""
     var answer: String = ""
+    /// 서술형 카드의 채점 기준, 순서 카드의 단계 (고칠 때)
+    var rubric: [String]? = nil
+    var steps: [String]? = nil
+}
+
+/// 문제 영역을 잡고 정답을 적는 중
+struct PendingProblem: Identifiable {
+    let id = UUID()
+    let pageIndex: Int
+    let rect: CGRect
 }
 
 /// PDF 목차 한 줄. 페이지는 객체로 들고 있어 필기 페이지를 끼워도 어긋나지 않는다.
@@ -182,6 +197,10 @@ final class ReaderController: NSObject, ObservableObject {
     }
     @Published var currentPage = 0
     @Published var pendingQuestion: PendingQuestion?
+    /// 문제 카드: 정답을 적을 영역
+    @Published var pendingProblem: PendingProblem?
+    /// 문제 카드의 풀이 영역을 잡는 중이면 그 카드 (다음에 드래그한 곳이 풀이가 된다)
+    @Published var solutionTarget: UUID?
     @Published var sessionEnded = false
     @Published var revision = 0
     @Published var confusions: [IndexItem] = []
@@ -440,6 +459,11 @@ final class ReaderController: NSObject, ObservableObject {
             if mods.contains(.shift) { hideAll() } else { recallMode.toggle() }
             return true
         case 53:                                            // Esc
+            // 문제 카드의 풀이 영역을 잡던 중이면 그것만 그만둔다
+            if solutionTarget != nil {
+                solutionTarget = nil
+                return true
+            }
             // 할 일이 없을 땐 삼키지 않는다 (전체 화면 나가기 같은 시스템 동작을 막지 않게)
             guard tool != .select || pdfView.currentSelection != nil else { return false }
             tool = .select
@@ -909,9 +933,9 @@ final class ReaderController: NSObject, ObservableObject {
         CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
     }
 
-    func updateLiveRect(from a: CGPoint, to b: CGPoint, on page: PDFPage) {
+    func updateLiveRect(from a: CGPoint, to b: CGPoint, on page: PDFPage, problem: Bool = false) {
         if let l = liveRect { page.removeAnnotation(l) }
-        let ann = makeOcclusion(rect(a, b))
+        let ann = problem ? makeProblemBox(rect(a, b), solution: solutionTarget != nil) : makeOcclusion(rect(a, b))
         liveRect = ann
         page.addAnnotation(ann)
     }
@@ -928,6 +952,66 @@ final class ReaderController: NSObject, ObservableObject {
                         mark: nil, prompt: "", answer: "", rect: r)
         insert([(ann, page)], card: card, action: "가리개")
         Tutorial.shared.complete(.occlusion)
+    }
+
+    // MARK: - 문제 카드
+
+    /// 문제 영역 표시: 청록색 점선 테두리 (풀이 영역을 잡을 때는 초록)
+    private func makeProblemBox(_ r: CGRect, solution: Bool = false) -> PDFAnnotation {
+        let a = PDFAnnotation(bounds: r, forType: .square, withProperties: nil)
+        let tint = solution ? NSColor.systemGreen : NSColor.systemTeal
+        a.color = tint
+        a.interiorColor = tint.withAlphaComponent(0.06)
+        let border = PDFBorder()
+        border.lineWidth = 1.4
+        border.style = .dashed
+        border.dashPattern = [5, 3]
+        a.border = border
+        return a
+    }
+
+    /// 드래그를 마쳤다: 풀이 영역을 잡는 중이면 그 카드에 붙이고, 아니면 정답을 물어본다
+    func commitProblem(from a: CGPoint, to b: CGPoint, on page: PDFPage) {
+        if let l = liveRect { page.removeAnnotation(l) }
+        liveRect = nil
+        let r = rect(a, b)
+        guard r.width > 6, r.height > 6 else { return }
+        if let target = solutionTarget {
+            solutionTarget = nil
+            setSolution(of: target, page: pageIndex(page), rect: r)
+            return
+        }
+        pendingProblem = PendingProblem(pageIndex: pageIndex(page), rect: r)
+    }
+
+    func createProblem(_ pending: PendingProblem, draft: ProblemDraft, pickSolution: Bool) {
+        guard let page = document.page(at: pending.pageIndex) else { return }
+        let gid = UUID()
+        let ann = makeProblemBox(pending.rect)
+        ann.userName = EngramTag(kind: .problem, mark: nil, id: gid).string
+        let spec = draft.spec(keeping: nil)
+        let card = Card(id: gid, docID: docID, page: pending.pageIndex, kind: .occlusion, mark: nil,
+                        prompt: draft.trimmedTopic, answer: draft.answerText(spec), rect: pending.rect,
+                        problem: spec)
+        insert([(ann, page)], card: card, action: "문제 카드")
+        if pickSolution {
+            solutionTarget = gid
+            tool = .problem
+        }
+    }
+
+    /// 풀이 영역을 잡는다 (되돌리기 가능)
+    func setSolution(of id: UUID, page: Int, rect: CGRect?) {
+        guard var card = store.card(id: id), var spec = card.problem else { return }
+        let oldPage = spec.solutionPage, oldRect = spec.solutionRect
+        spec.solutionPage = rect == nil ? nil : page
+        spec.solutionRect = rect
+        card.problem = spec
+        store.updateCard(card)
+        undo?.registerUndo(withTarget: self) { target in
+            target.setSolution(of: id, page: oldPage ?? 0, rect: oldRect)
+        }
+        undo?.setActionName("풀이 영역")
     }
 
     // MARK: - 질문 (정교화 질문)
@@ -966,12 +1050,13 @@ final class ReaderController: NSObject, ObservableObject {
         return CGRect(origin: o, size: r.size)
     }
 
-    func addQuestion(_ question: String, answer: String, at pending: PendingQuestion) {
+    func addQuestion(_ question: String, answer: String, at pending: PendingQuestion,
+                     shape: QuestionShape = .plain) {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         let a = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         if let id = pending.editingID {
-            updateQuestion(id: id, question: q, answer: a)
+            updateQuestion(id: id, question: q, answer: a, shape: shape)
             return
         }
         guard let page = document.page(at: pending.pageIndex) else { return }
@@ -988,13 +1073,15 @@ final class ReaderController: NSObject, ObservableObject {
         if !a.isEmpty {
             card = Card(id: gid, docID: docID, page: pending.pageIndex, kind: .question,
                         mark: nil, prompt: q, answer: a, rect: r)
+            shape.apply(to: &card!)
         }
-        insert([(ann, page)], card: card, action: "질문")
+        insert([(ann, page)], card: card, action: shape.actionName)
         Tutorial.shared.complete(.question)
     }
 
     /// 질문·답 고치기 — 답을 새로 적으면 카드가 생기고, 지우면 메모로 돌아간다 (복습 기록은 유지)
-    private func updateQuestion(id: UUID, question q: String, answer a: String) {
+    /// shape 가 nil 이면 서술형 기준·순서 단계는 그대로 둔다
+    private func updateQuestion(id: UUID, question q: String, answer a: String, shape: QuestionShape? = nil) {
         guard let placed = annotations(withID: id).first else { return }
         let ann = placed.annotation
         let old = Self.parseNote(ann.contents)
@@ -1012,10 +1099,13 @@ final class ReaderController: NSObject, ObservableObject {
             card.prompt = q
             card.answer = a
             card.rect = ann.bounds
+            shape?.apply(to: &card)
             store.updateCard(card)
         } else {
-            store.addCard(Card(id: id, docID: docID, page: pageIndex(placed.page), kind: .question,
-                               mark: nil, prompt: q, answer: a, rect: ann.bounds))
+            var card = Card(id: id, docID: docID, page: pageIndex(placed.page), kind: .question,
+                            mark: nil, prompt: q, answer: a, rect: ann.bounds)
+            shape?.apply(to: &card)
+            store.addCard(card)
         }
         markDirty()
 
@@ -1041,8 +1131,10 @@ final class ReaderController: NSObject, ObservableObject {
     func editQuestion(_ chip: QuestionChip, on page: PDFPage) {
         guard let id = chip.groupID else { return }
         let note = Self.parseNote(chip.source?.contents)
+        let card = store.card(id: id)
         pendingQuestion = PendingQuestion(pageIndex: pageIndex(page), point: chip.bounds.origin,
-                                          editingID: id, question: note.question, answer: note.answer)
+                                          editingID: id, question: note.question, answer: note.answer,
+                                          rubric: card?.rubric, steps: card?.steps)
     }
 
     func chip(at p: CGPoint, on page: PDFPage) -> QuestionChip? {
@@ -1169,7 +1261,9 @@ final class ReaderController: NSObject, ObservableObject {
     // ⇧R 로 모두 한 번에 다시 가릴 수 있다. 가리기 모드에서 새로 칠한 형광펜·가리개는 바로 가려진다.
 
     private func makeMask(for a: PDFAnnotation) -> MaskAnnotation? {
-        guard !(a is MaskAnnotation), let tag = EngramTag(a.userName), tag.kind != .question else { return nil }
+        // 질문 표시와 문제 영역은 덮지 않는다 (가리기 모드는 칠한 곳·가리개만)
+        guard !(a is MaskAnnotation), let tag = EngramTag(a.userName), tag.kind != .question,
+              tag.kind != .problem else { return nil }
         let m = MaskAnnotation(bounds: a.bounds, forType: .square, withProperties: nil)
         m.groupID = tag.id
         m.color = tag.mark?.solidColor ?? Theme.occlusion

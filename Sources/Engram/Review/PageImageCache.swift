@@ -18,13 +18,23 @@ final class PageImageCache {
         if let cached = images.object(forKey: key) { return cached }
         guard let doc = document(card.docID), let page = doc.page(at: card.page) else { return nil }
         // 그림 가리개는 같은 페이지의 다른 가리개도 덮는다 — 옆 이름표가 단서가 되지 않게 (전부 가리고 하나 맞히기)
-        let others: [CGRect] = card.kind == .occlusion
+        let others: [CGRect] = card.kind == .occlusion && card.problem == nil
             ? Store.shared.cards(docID: card.docID)
-                .filter { $0.kind == .occlusion && $0.page == card.page && $0.id != card.id }
+                .filter { $0.kind == .occlusion && $0.problem == nil && $0.page == card.page && $0.id != card.id }
                 .compactMap(\.rect)
             : []
         let img = PageRenderer.render(page: page, focus: card.rect, mask: masked ? card.rect : nil,
                                       tint: card.tint, others: others, fullRow: card.kind == .cloze)
+        images.setObject(img, forKey: key)
+        return img
+    }
+
+    /// 페이지의 한 영역만 가리지 않고 잘라 낸 이미지 (문제 카드의 문제·풀이)
+    func region(docID: UUID, page index: Int, rect: CGRect) -> NSImage? {
+        let key = "\(docID.uuidString)-\(index)-\(rect.minX),\(rect.minY),\(rect.width),\(rect.height)" as NSString
+        if let cached = images.object(forKey: key) { return cached }
+        guard let doc = document(docID), let page = doc.page(at: index) else { return nil }
+        let img = PageRenderer.render(page: page, focus: rect, mask: nil, tint: .clear, tight: true)
         images.setObject(img, forKey: key)
         return img
     }
@@ -57,8 +67,9 @@ enum PageRenderer {
     }
 
     /// others: 함께 가려 둘 다른 영역 (앞면·뒷면 모두 회색으로 덮는다)
+    /// tight: 영역 둘레를 조금만 남기고 자른다 (문제 영역처럼 그 자체를 보여 줄 때)
     static func render(page: PDFPage, focus: CGRect?, mask: CGRect?, tint: NSColor, others: [CGRect] = [],
-                       fullRow: Bool = false) -> NSImage {
+                       fullRow: Bool = false, tight: Bool = false) -> NSImage {
         let box = page.bounds(for: .mediaBox)
         let rotation = ((page.rotation % 360) + 360) % 360
         let quarter = rotation == 90 || rotation == 270
@@ -72,7 +83,10 @@ enum PageRenderer {
         let othersD = others.map { display($0, box: box, rotation: rotation) }
 
         var region = pageRect
-        if let f = focusD {
+        if let f = focusD, tight {
+            region = f.insetBy(dx: -10, dy: -10).intersection(pageRect)
+            if region.isNull || region.width < 4 || region.height < 4 { region = pageRect }
+        } else if let f = focusD {
             let padX = max(f.width * 0.5, 90)
             let padY = max(f.height * 2.5, 80)
             region = f.insetBy(dx: -padX, dy: -padY)

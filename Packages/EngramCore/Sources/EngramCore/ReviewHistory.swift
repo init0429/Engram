@@ -6,8 +6,9 @@ import Foundation
 /// `{"c": 카드, "d": 문서, "t": 시각, ...}` 로 적어서 한 건에 150바이트쯤 들었고, 그래서 15,000건이 넘으면
 /// 오래된 것부터 지웠다. 하지만 내 기록으로 FSRS 를 맞추려면 카드마다 처음부터의 기록이 있어야 한다.
 ///
-/// 그래서 카드별로 묶고, 기록 하나는 숫자 배열 `[시각(ms), 평가, 걸린 시간(0.1초), 종류, 확신도]` 로 적는다.
+/// 그래서 카드별로 묶고, 기록 하나는 숫자 배열 `[시각(ms), 평가, 걸린 시간(0.1초), 종류, 확신도, 오답 이유]` 로 적는다.
 /// 뒤쪽 값이 기본값이면 생략한다. 한 건에 25바이트쯤이라 기록을 지우지 않아도 된다.
+/// 읽을 때 모르는 뒤쪽 값은 건너뛰므로, 값을 뒤에 더해도 예전 앱이 그대로 읽는다 (오답 이유는 v0.11 에 더했다).
 public struct ReviewHistory: Codable, Equatable, Sendable {
     public struct CardEntry: Codable, Equatable, Sendable {
         public var cardID: UUID
@@ -24,6 +25,7 @@ public struct ReviewHistory: Codable, Equatable, Sendable {
         public var tenths: Int
         public var kind: Int
         public var confidence: Int?
+        public var mistake: Int?
 
         public init(_ e: ReviewEvent) {
             millis = ReviewHistory.millis(e.date)
@@ -31,6 +33,7 @@ public struct ReviewHistory: Codable, Equatable, Sendable {
             tenths = Int((max(0, e.seconds) * 10).rounded())
             kind = e.effectiveKind.rawValue
             confidence = e.confidence?.rawValue
+            mistake = e.mistake?.rawValue
         }
 
         public func event(cardID: UUID, docID: UUID) -> ReviewEvent {
@@ -38,7 +41,8 @@ public struct ReviewHistory: Codable, Equatable, Sendable {
             return ReviewEvent(cardID: cardID, docID: docID,
                                date: Date(timeIntervalSince1970: Double(millis) / 1000),
                                rating: rating, seconds: Double(tenths) / 10, kind: k,
-                               confidence: confidence.flatMap(Confidence.init(rawValue:)))
+                               confidence: confidence.flatMap(Confidence.init(rawValue:)),
+                               mistake: mistake.flatMap(MistakeReason.init(rawValue:)))
         }
 
         public init(from decoder: Decoder) throws {
@@ -48,6 +52,7 @@ public struct ReviewHistory: Codable, Equatable, Sendable {
             tenths = c.isAtEnd ? 0 : try c.decode(Int.self)
             kind = c.isAtEnd ? 0 : try c.decode(Int.self)
             confidence = c.isAtEnd ? nil : try c.decodeNil() ? nil : try c.decode(Int.self)
+            mistake = c.isAtEnd ? nil : try c.decodeNil() ? nil : try c.decode(Int.self)
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -55,7 +60,11 @@ public struct ReviewHistory: Codable, Equatable, Sendable {
             try c.encode(millis)
             try c.encode(rating)
             // 뒤에서부터 기본값이면 생략
-            if let confidence {
+            if let mistake {
+                try c.encode(tenths); try c.encode(kind)
+                if let confidence { try c.encode(confidence) } else { try c.encodeNil() }
+                try c.encode(mistake)
+            } else if let confidence {
                 try c.encode(tenths); try c.encode(kind); try c.encode(confidence)
             } else if kind != 0 {
                 try c.encode(tenths); try c.encode(kind)

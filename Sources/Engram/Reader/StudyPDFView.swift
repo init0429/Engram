@@ -103,7 +103,7 @@ final class StudyPDFView: PDFView {
                 c.erase(at: hit.point, on: hit.page)
             }
 
-        case .occlusion:
+        case .occlusion, .problem:
             guard let hit = locate(event) else { return }
             activePage = hit.page
             dragStart = hit.point
@@ -141,9 +141,9 @@ final class StudyPDFView: PDFView {
                 c.erase(at: hit.point, on: hit.page)
             }
 
-        case .occlusion:
+        case .occlusion, .problem:
             guard let pg = activePage, let s = dragStart else { return }
-            c.updateLiveRect(from: s, to: point(event, on: pg), on: pg)
+            c.updateLiveRect(from: s, to: point(event, on: pg), on: pg, problem: strokeTool == .problem)
 
         default:
             break
@@ -179,6 +179,11 @@ final class StudyPDFView: PDFView {
                     c.commitOcclusion(from: s, to: point(event, on: pg), on: pg)
                 }
                 dragStart = nil
+            case .problem:
+                if let pg = activePage, let s = dragStart {
+                    c.commitProblem(from: s, to: point(event, on: pg), on: pg)
+                }
+                dragStart = nil
             default:
                 break
             }
@@ -202,7 +207,7 @@ final class StudyPDFView: PDFView {
             }
         }
         switch c.tool {
-        case .pen, .occlusion, .question, .eraser:
+        case .pen, .occlusion, .question, .eraser, .problem:
             NSCursor.crosshair.set()
         case .highlight:
             NSCursor.iBeam.set()

@@ -95,18 +95,18 @@ public enum StudySubject: String, CaseIterable, Identifiable, Codable, Sendable 
         case .korean:
             break
         case .language:
-            s.input = card.kind == .occlusion ? .none : .line
+            s.input = card.kind == .occlusion || card.variant == .essay || card.variant == .sequence ? .none : .line
         case .social:
             s.reflect = Reflect(title: "왜, 그래서 어떻게?",
                                 prompt: "그 일이 왜 일어났는지, 그 결과가 무엇인지 한 줄로 이어 보세요.",
                                 ratings: [.again, .hard])
         case .computing:
-            switch card.kind {
+            switch card.variant {
             case .question:
                 s.input = StudySubject.codeLines(card.answer).count >= 3 ? .parsons : .code
             case .cloze:
                 s.input = .line
-            case .occlusion:
+            case .occlusion, .problem, .essay, .sequence:
                 break
             }
             s.reflect = Reflect(title: "부분마다 하는 일",
@@ -206,6 +206,8 @@ public enum AnswerInput: Equatable, Sendable {
     case code
     /// 섞인 줄을 순서대로 맞추기 (Parsons 문제)
     case parsons
+    /// 서술형: 여러 줄 글로 쓰고 채점 기준과 비교
+    case essay
 }
 
 /// 평가한 다음 설명을 남기는 단계

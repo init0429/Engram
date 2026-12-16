@@ -108,6 +108,22 @@ struct PadReviewView: View {
 
     @ViewBuilder
     private func front(_ card: Card) -> some View {
+        if card.problem != nil {
+            // 문제 카드: 문제 영역을 가리지 않고 보여 준다. 채점은 맥처럼 번호를 고르지 않고 스스로 한다 (v0.12 에서 맥과 같게).
+            VStack(alignment: .leading, spacing: 6) {
+                Label("문제", systemImage: CardVariant.problem.symbol)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.teal)
+                PageSnippet(card: card, masked: false, tight: true)
+                    .frame(maxHeight: 420)
+            }
+        } else {
+            plainFront(card)
+        }
+    }
+
+    @ViewBuilder
+    private func plainFront(_ card: Card) -> some View {
         switch card.kind {
         case .cloze:
             Text(card.prompt.isEmpty ? "［ ? ］" : TextContext.clozeFront(card))
@@ -124,6 +140,24 @@ struct PadReviewView: View {
     @ViewBuilder
     private func back(_ card: Card) -> some View {
         Divider()
+        if let spec = card.problem {
+            Text("정답: \(spec.answerKind == .selfCheck ? card.answer : spec.answerText)").font(.title3.weight(.semibold))
+            if let page = spec.solutionPage, let rect = spec.solutionRect {
+                PageSnippet(card: card, masked: false, pageIndex: page, rect: rect, tight: true)
+                    .frame(maxHeight: 300)
+            }
+        } else {
+            plainBack(card)
+        }
+        if let note = card.note, !note.isEmpty {
+            Label(note, systemImage: "text.bubble")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func plainBack(_ card: Card) -> some View {
         switch card.kind {
         case .cloze:
             Text(highlighted(card))
@@ -137,11 +171,6 @@ struct PadReviewView: View {
         if card.kind != .occlusion, card.rect != nil {
             PageSnippet(card: card, masked: false)
                 .frame(maxHeight: 220)
-        }
-        if let note = card.note, !note.isEmpty {
-            Label(note, systemImage: "text.bubble")
-                .font(.callout)
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -264,6 +293,11 @@ struct ScratchPad: UIViewRepresentable {
 struct PageSnippet: View {
     let card: Card
     let masked: Bool
+    /// 카드가 아닌 다른 영역 (문제 카드의 풀이)
+    var pageIndex: Int? = nil
+    var rect: CGRect? = nil
+    /// 영역만 꼭 맞게 (문제 카드)
+    var tight = false
     @State private var image: UIImage?
 
     var body: some View {
@@ -278,21 +312,26 @@ struct PageSnippet: View {
                 Color.clear.frame(height: 1)
             }
         }
-        .task(id: "\(card.id)-\(masked)") { image = render() }
+        .task(id: "\(card.id)-\(masked)-\(pageIndex ?? -1)") { image = render() }
     }
 
     private func render() -> UIImage? {
         let store = Store.shared
         guard let doc = store.document(card.docID), let url = store.resolvedURL(for: doc),
               let data = CloudSync.coordinatedRead(url), let pdf = PDFDocument(data: data),
-              let page = pdf.page(at: card.page) else { return nil }
+              let page = pdf.page(at: pageIndex ?? card.page) else { return nil }
         let box = page.bounds(for: .cropBox)
         // 카드 주변만 (없으면 페이지 위쪽)
         var area = box
-        if let r = card.rect, !r.isNull {
-            area = r.insetBy(dx: -max(160, box.width * 0.2), dy: -90).intersection(box)
-            area.origin.x = box.minX
-            area.size.width = box.width
+        if let r = rect ?? card.rect, !r.isNull {
+            if tight {
+                area = r.insetBy(dx: -10, dy: -10).intersection(box)
+            } else {
+                area = r.insetBy(dx: -max(160, box.width * 0.2), dy: -90).intersection(box)
+                area.origin.x = box.minX
+                area.size.width = box.width
+            }
+            if area.isNull || area.width < 4 || area.height < 4 { area = box }
         }
         let scale: CGFloat = 2
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: area.width * scale, height: area.height * scale))
@@ -305,7 +344,7 @@ struct PageSnippet: View {
             cg.scaleBy(x: scale, y: -scale)
             cg.translateBy(x: -area.minX, y: -area.minY)
             page.draw(with: .cropBox, to: cg)
-            if masked, card.kind == .occlusion, let r = card.rect {
+            if masked, card.kind == .occlusion, card.problem == nil, let r = card.rect {
                 cg.setFillColor(PlatformColor(ThemeColors.occlusion).cgColor)
                 cg.fill(r)
             }

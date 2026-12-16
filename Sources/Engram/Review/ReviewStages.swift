@@ -38,11 +38,13 @@ struct ParsonsBoard: View {
     let solution: [String]
     /// 정답을 본 뒤에는 옮길 수 없고 줄마다 맞았는지 보인다
     let locked: Bool
+    /// 코드면 고정폭, 절차 단계면 보통 글꼴
+    var monospaced = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Label(locked ? resultText : "줄을 올리고 내려서 순서를 맞춰 보세요",
+                Label(locked ? resultText : (monospaced ? "줄을 올리고 내려서 순서를 맞춰 보세요" : "단계를 올리고 내려서 순서를 맞춰 보세요"),
                       systemImage: locked ? resultSymbol : "arrow.up.arrow.down")
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(locked ? resultTint : Color.secondary)
@@ -52,7 +54,7 @@ struct ParsonsBoard: View {
                 ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
                     HStack(spacing: 6) {
                         Text(line)
-                            .font(.system(size: 14, design: .monospaced))
+                            .font(monospaced ? .system(size: 14, design: .monospaced) : .system(size: 16))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                         if !locked {

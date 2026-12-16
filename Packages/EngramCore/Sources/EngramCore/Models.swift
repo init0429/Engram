@@ -90,6 +90,8 @@ public enum TagKind: String, Sendable {
     case highlight = "hl"
     case occlusion = "occ"
     case question = "q"
+    /// 문제 카드의 문제 영역 (v0.11). 예전 앱은 모르는 태그라 보통 주석으로 둔다.
+    case problem = "prob"
 }
 
 public struct EngramTag: Equatable, Sendable {
@@ -272,14 +274,16 @@ public struct ReviewEvent: Codable, Equatable, Sendable {
     public var kind: ReviewKind?
     /// 정답을 보기 전에 고른 확신도 (고르지 않았으면 nil)
     public var confidence: Confidence?
+    /// 문제를 틀렸을 때 고른 이유 (v0.11)
+    public var mistake: MistakeReason?
 
     enum CodingKeys: String, CodingKey {
         case cardID = "c", docID = "d", date = "t", rating = "r", seconds = "s", cram = "x"
-        case kind = "k", confidence = "f"
+        case kind = "k", confidence = "f", mistake = "m"
     }
 
     public init(cardID: UUID, docID: UUID, date: Date, rating: Int, seconds: Double, cram: Bool? = nil,
-                kind: ReviewKind? = nil, confidence: Confidence? = nil) {
+                kind: ReviewKind? = nil, confidence: Confidence? = nil, mistake: MistakeReason? = nil) {
         self.cardID = cardID
         self.docID = docID
         self.date = date
@@ -288,14 +292,15 @@ public struct ReviewEvent: Codable, Equatable, Sendable {
         self.cram = cram
         self.kind = kind
         self.confidence = confidence
+        self.mistake = mistake
     }
 
     /// 종류를 주면 cram 은 거기서 정한다
     public init(cardID: UUID, docID: UUID, date: Date, rating: Int, seconds: Double,
-                kind: ReviewKind, confidence: Confidence? = nil) {
+                kind: ReviewKind, confidence: Confidence? = nil, mistake: MistakeReason? = nil) {
         self.init(cardID: cardID, docID: docID, date: date, rating: rating, seconds: seconds,
                   cram: kind.affectsSchedule ? nil : true,
-                  kind: kind == .review || kind == .cram ? nil : kind, confidence: confidence)
+                  kind: kind == .review || kind == .cram ? nil : kind, confidence: confidence, mistake: mistake)
     }
 
     /// 예전 기록(kind 없음)도 포함해서 이 기록의 종류
@@ -332,6 +337,14 @@ public enum CardKind: String, Codable, Sendable {
     case cloze       // 형광펜 → 빈칸
     case question    // 질문 도구 → Q/A
     case occlusion   // 가리개 도구 → 이미지 가림
+
+    /// 모르는 값은 질문 카드로 읽는다. 종류가 늘어도 라이브러리 전체를 못 읽는 일이 없게.
+    /// (v0.11 부터. 문제·서술형·순서 카드는 종류를 늘리지 않고 Card 의 선택 필드로 둔다.
+    ///  더 예전 앱은 모르는 종류를 만나면 라이브러리를 통째로 못 읽기 때문이다.)
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = CardKind(rawValue: raw) ?? .question
+    }
 }
 
 public enum SRSPhase: String, Codable, Sendable {
@@ -392,10 +405,17 @@ public struct Card: Codable, Identifiable, Equatable, Sendable {
     public var suspended: Bool? = nil
     /// 복습하다 남긴 내 설명 (틀린 이유, 원리, 하위 목표 등) — 다음 복습 때 뒷면에 같이 보인다
     public var note: String? = nil
+    /// 문제 카드 (v0.11): rect 가 문제 영역, 이것이 정답. 종류(kind)는 가리개로 둔다.
+    public var problem: ProblemSpec? = nil
+    /// 서술형 카드 (v0.11): 답에 꼭 들어가야 할 요소. 종류는 질문, answer 는 모범 답안.
+    public var rubric: [String]? = nil
+    /// 순서 카드 (v0.11): 맞는 순서의 단계. 종류는 질문, answer 는 단계를 줄마다 적은 것.
+    public var steps: [String]? = nil
 
     public init(id: UUID, docID: UUID, page: Int, kind: CardKind, mark: Mark? = nil,
                 prompt: String, answer: String, rect: CGRect? = nil, createdAt: Date = Date(),
-                srs: SRSState = SRSState(), suspended: Bool? = nil, note: String? = nil) {
+                srs: SRSState = SRSState(), suspended: Bool? = nil, note: String? = nil,
+                problem: ProblemSpec? = nil, rubric: [String]? = nil, steps: [String]? = nil) {
         self.id = id
         self.docID = docID
         self.page = page
@@ -408,6 +428,21 @@ public struct Card: Codable, Identifiable, Equatable, Sendable {
         self.srs = srs
         self.suspended = suspended
         self.note = note
+        self.problem = problem
+        self.rubric = rubric
+        self.steps = steps
+    }
+
+    /// 화면에서 다루는 카드 모양. 종류(kind)에 v0.11 의 선택 필드를 더해 정한다.
+    public var variant: CardVariant {
+        if problem != nil { return .problem }
+        if let steps, steps.count >= 2 { return .sequence }
+        if let rubric, !rubric.isEmpty { return .essay }
+        switch kind {
+        case .cloze: return .cloze
+        case .question: return .question
+        case .occlusion: return .occlusion
+        }
     }
 
     public var hasNote: Bool { !(note ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -416,13 +451,7 @@ public struct Card: Codable, Identifiable, Equatable, Sendable {
     /// 여러 번 잊은 카드 — 카드 자체를 고쳐야 한다는 신호
     public var isLeech: Bool { srs.lapses >= Card.leechThreshold }
 
-    public var kindLabel: String {
-        switch kind {
-        case .cloze: return "빈칸"
-        case .question: return "질문"
-        case .occlusion: return "가리개"
-        }
-    }
+    public var kindLabel: String { variant.label }
 
     /// 지금 이 순간 떠올릴 확률 (FSRS)
     public func retrievability(now: Date = Date()) -> Double? {
@@ -439,18 +468,48 @@ public struct Card: Codable, Identifiable, Equatable, Sendable {
     }
 
     public var summary: String {
-        switch kind {
+        switch variant {
         case .cloze: return answer
-        case .question: return prompt
+        case .question, .essay, .sequence: return prompt
         case .occlusion: return "가리개 카드"
+        case .problem:
+            if let topic = problem?.topic, !topic.isEmpty { return "문제 · \(topic)" }
+            return "p.\(page + 1) 문제"
+        }
+    }
+
+    public var symbol: String { variant.symbol }
+}
+
+/// 카드 모양
+public enum CardVariant: String, Sendable, CaseIterable {
+    case cloze, question, occlusion
+    /// 기출 문제 영역 + 정답
+    case problem
+    /// 서술형: 채점 기준이 있는 질문
+    case essay
+    /// 순서 맞추기: 단계를 맞는 순서로
+    case sequence
+
+    public var label: String {
+        switch self {
+        case .cloze: return "빈칸"
+        case .question: return "질문"
+        case .occlusion: return "가리개"
+        case .problem: return "문제"
+        case .essay: return "서술형"
+        case .sequence: return "순서"
         }
     }
 
     public var symbol: String {
-        switch kind {
+        switch self {
         case .cloze: return "highlighter"
         case .question: return "questionmark.bubble"
         case .occlusion: return "rectangle.dashed"
+        case .problem: return "pencil.and.list.clipboard"
+        case .essay: return "text.badge.checkmark"
+        case .sequence: return "list.number"
         }
     }
 }
