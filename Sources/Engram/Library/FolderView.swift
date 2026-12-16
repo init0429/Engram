@@ -243,6 +243,7 @@ struct FolderEditorSheet: View {
     @ObservedObject private var study = StudySettings.shared
     @Environment(\.dismiss) private var dismiss
     @State private var draft: FolderDraft
+    @State private var pickingSchoolExam = false
 
     init(draft: FolderDraft) {
         _draft = State(initialValue: draft)
@@ -294,8 +295,13 @@ struct FolderEditorSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 Toggle("시험 날짜 정하기", isOn: $draft.hasExam)
                 if draft.hasExam {
-                    DatePicker("시험 날짜", selection: $draft.examDate, displayedComponents: .date)
-                        .datePickerStyle(.field)
+                    HStack {
+                        DatePicker("시험 날짜", selection: $draft.examDate, displayedComponents: .date)
+                            .datePickerStyle(.field)
+                        Button("학교 일정에서…") { pickingSchoolExam = true }
+                            .buttonStyle(.link)
+                            .help("나이스 학사일정에서 우리 학교 시험 날짜를 골라요")
+                    }
                     Text("홈과 폴더 화면에 D-day가 보이고, 하루에 몇 장씩 보면 되는지 알려 줘요.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -317,5 +323,11 @@ struct FolderEditorSheet: View {
         }
         .padding(22)
         .frame(width: 440)
+        .sheet(isPresented: $pickingSchoolExam) {
+            SchoolExamSheet(mode: .pick { date in
+                draft.examDate = date
+                draft.hasExam = true
+            })
+        }
     }
 }

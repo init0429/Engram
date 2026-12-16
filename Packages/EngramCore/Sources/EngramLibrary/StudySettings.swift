@@ -60,6 +60,19 @@ public final class StudySettings: ObservableObject {
     /// 설문을 한 번 보여 줬는지 — 건너뛰어도 다시 띄우지 않는다 (설정에서 언제든 할 수 있다)
     @Published public var profileAsked: Bool { didSet { defaults.set(profileAsked, forKey: "profile.asked") } }
 
+    /// 시험 일정을 가져온 학교
+    @Published public var school: School? {
+        didSet {
+            if let school, let data = try? JSONEncoder().encode(school) {
+                defaults.set(data, forKey: "profile.school")
+            } else {
+                defaults.removeObject(forKey: "profile.school")
+            }
+        }
+    }
+    /// 나이스 교육정보 개방 포털 인증키 (공개 데이터용 무료 키). 비워 두면 빌드할 때 넣은 키를 쓴다.
+    @Published public var neisKey: String { didSet { defaults.set(neisKey, forKey: "neis.key") } }
+
     /// 설문 끝에 사용자가 고른 추천만 적용한다
     public func apply(_ rec: ProfileRecommendation, newPerDay applyNew: Bool, twoButtons applyButtons: Bool) {
         if applyNew { newPerDay = rec.newPerDay }
@@ -117,6 +130,10 @@ public final class StudySettings: ObservableObject {
             try? JSONDecoder().decode(StudyProfile.self, from: $0)
         })
         _profileAsked = Published(initialValue: d.bool(forKey: "profile.asked"))
+        _school = Published(initialValue: d.data(forKey: "profile.school").flatMap {
+            try? JSONDecoder().decode(School.self, from: $0)
+        })
+        _neisKey = Published(initialValue: d.string(forKey: "neis.key") ?? "")
 
         _reminderOn = Published(initialValue: d.bool(forKey: "plan.reminder"))
         _reminderMinutes = Published(initialValue: d.object(forKey: "plan.minutes") as? Int ?? 21 * 60)

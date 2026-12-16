@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage("settingsTab") private var tab = "study"
     @State private var notificationStatus: UNAuthorizationStatus?
     @State private var editingProfile = false
+    @State private var importingExams = false
 
     var body: some View {
         TabView(selection: $tab) {
@@ -70,10 +71,30 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            Section {
+                if let school = study.school {
+                    LabeledContent("학교", value: school.name)
+                }
+                Button(study.school == nil ? "학교 시험 일정 가져오기…" : "시험 일정 다시 가져오기…") { importingExams = true }
+                SecureField("나이스 인증키 (선택)", text: $study.neisKey, prompt: Text("비워 두면 키 없이 찾아요"))
+                if study.school != nil {
+                    Button("학교 잊기", role: .destructive) { study.school = nil }
+                }
+            } header: {
+                Text("시험 일정")
+            } footer: {
+                Text("나이스 교육정보 개방 포털의 학사일정에서 중간·기말고사를 찾아 폴더 D-day로 넣어요. 한 해 일정을 다 받으려면 포털에서 무료 인증키를 받아 넣어야 해요. 보내는 것은 학교 이름·코드와 날짜뿐이에요.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .formStyle(.grouped)
         .sheet(isPresented: $editingProfile) {
             ProfileSurveySheet(initial: study.profile) { editingProfile = false }
+        }
+        .sheet(isPresented: $importingExams) {
+            SchoolExamSheet(mode: .assign)
         }
     }
 

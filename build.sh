@@ -23,6 +23,13 @@ cp "$BIN_DIR/Engram" "$APP/Contents/MacOS/Engram"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 [ -f Support/AppIcon.icns ] && cp Support/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
+# 나이스 인증키 (선택): 넣어 두면 사용자가 키를 따로 받지 않아도 학교 시험 일정을 가져온다.
+# 저장소에는 두지 않고 빌드할 때만 넣는다:  ENGRAM_NEIS_KEY=발급받은키 ./build.sh
+if [ -n "${ENGRAM_NEIS_KEY:-}" ]; then
+  /usr/libexec/PlistBuddy -c "Add :EngramNEISKey string $ENGRAM_NEIS_KEY" "$APP/Contents/Info.plist"
+  echo "  나이스 인증키를 넣었어요"
+fi
+
 # ── 서명 ─────────────────────────────────────────────────────────────
 # 기본: ad-hoc 서명 (iCloud 동기화 꺼짐).
 # iCloud 동기화를 쓰려면 Apple 개발자 계정으로 서명한다 (README 'iCloud 설정'):
