@@ -32,10 +32,20 @@ struct ReviewRequest: Identifiable, Equatable {
     static func == (a: ReviewRequest, b: ReviewRequest) -> Bool { a.id == b.id }
 }
 
+/// 읽기를 마칠 때 묻는 것: 이 문서에서 이번에 만든 카드를 다음 복습에서 얼마나 떠올릴지
+struct PredictionAsk: Identifiable {
+    let id = UUID()
+    let docID: UUID
+    let title: String
+    let cardIDs: [UUID]
+}
+
 final class AppState: ObservableObject {
     static let shared = AppState()
 
-    @Published var selection: SidebarItem? = .home
+    @Published var selection: SidebarItem? = .home {
+        didSet { selectionChanged(from: oldValue) }
+    }
     @Published var review: ReviewRequest?
     /// 파일을 가져오는 중이면 화면에 띄울 문구
     @Published var importStatus: String?
@@ -43,6 +53,10 @@ final class AppState: ObservableObject {
     @Published var importCancel: (() -> Void)?
     /// 폴더 만들기·고치기 창
     @Published var folderDraft: FolderDraft?
+    /// 읽기를 마칠 때 물어볼 다음 복습 예상
+    @Published var predictionAsk: PredictionAsk?
+    /// 문서를 연 때 (이번에 읽으면서 만든 카드를 가린다)
+    private var readingSince: [UUID: Date] = [:]
     /// 전체 검색 상태 (화면을 오가도 결과가 남도록 여기에 둔다)
     let librarySearch = LibrarySearch()
 
@@ -51,6 +65,23 @@ final class AppState: ObservableObject {
     private let maxOpen = 4
 
     private var store: Store { Store.shared }
+
+    // MARK: 읽기를 마칠 때
+
+    /// 문서를 떠나면, 이번에 카드를 몇 장 넘게 만들었을 때 다음 복습에서 얼마나 떠올릴지 묻는다.
+    /// 복습하러 가거나 다시 가져오는 중이면 묻지 않는다.
+    private func selectionChanged(from old: SidebarItem?) {
+        guard old != selection else { return }
+        if case .document(let id) = selection { readingSince[id] = Date() }
+        guard case .document(let left) = old, let since = readingSince.removeValue(forKey: left) else { return }
+        guard importStatus == nil, selection != .review, review == nil, predictionAsk == nil,
+              StudySettings.shared.askPrediction,
+              let doc = store.document(left), !doc.practice else { return }
+        let made = store.cards.filter { $0.docID == left && $0.createdAt >= since && !$0.isSuspended }.map(\.id)
+        guard StudyStats.shouldAskPrediction(newCards: made.count, lastAsked: store.lastPrediction(docID: left),
+                                             now: Date()) else { return }
+        predictionAsk = PredictionAsk(docID: left, title: doc.title, cardIDs: made)
+    }
 
     // MARK: 열기
 

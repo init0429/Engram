@@ -77,25 +77,38 @@ public enum FSRSOptimizer {
     /// - 기록이 reps 보다 적으면(예전 버전이 오래된 기록을 지웠으면) 첫 복습을 모르니 뺀다.
     /// - 지운 카드는 몇 번 봤는지 몰라서 뺀다.
     public static func histories(cards: [Card], log: [ReviewEvent]) -> [[Review]] {
+        historyEvents(cards: cards, log: log).map(reviews)
+    }
+
+    /// histories 가 쓰는 기록 그대로 (날짜가 필요한 통계가 쓴다).
+    /// - Parameter limit: 카드 한 장에서 쓸 복습 수. nil 이면 다 쓴다.
+    public static func historyEvents(cards: [Card], log: [ReviewEvent],
+                                     limit: Int? = maxReviewsPerCard) -> [[ReviewEvent]] {
         var byCard: [UUID: [ReviewEvent]] = [:]
         for e in log where e.effectiveKind.affectsSchedule {
             byCard[e.cardID, default: []].append(e)
         }
-        var out: [[Review]] = []
+        var out: [[ReviewEvent]] = []
         for card in cards where card.srs.reps > 0 {
             guard let events = byCard[card.id], events.count >= card.srs.reps else { continue }
-            let used = events.sorted { $0.date < $1.date }.suffix(card.srs.reps).prefix(maxReviewsPerCard)
-            var history: [Review] = []
-            var last: Date?
-            for e in used {
-                guard let rating = Rating(rawValue: e.rating) else { continue }
-                let days = last.map { max(0, Int((e.date.timeIntervalSince($0) / 86_400).rounded(.down))) } ?? 0
-                history.append(Review(days: days, rating: rating))
-                last = e.date
-            }
-            if history.count >= 2 { out.append(history) }
+            let recent = events.sorted { $0.date < $1.date }.suffix(card.srs.reps)
+            let used = recent.prefix(limit ?? recent.count).filter { Rating(rawValue: $0.rating) != nil }
+            if used.count >= 2 { out.append(used) }
         }
         return out
+    }
+
+    /// 시간순 기록 → 지난 복습에서 지난 날 수와 평가
+    public static func reviews(_ events: [ReviewEvent]) -> [Review] {
+        var history: [Review] = []
+        var last: Date?
+        for e in events {
+            guard let rating = Rating(rawValue: e.rating) else { continue }
+            let days = last.map { max(0, Int((e.date.timeIntervalSince($0) / 86_400).rounded(.down))) } ?? 0
+            history.append(Review(days: days, rating: rating))
+            last = e.date
+        }
+        return history
     }
 
     /// 오차를 잴 수 있는 복습 수 (첫 복습과 같은 날 복습은 빼고)
@@ -135,6 +148,13 @@ public enum FSRSOptimizer {
         var s = Dual(0), d = Dual(0)
         _ = forward(history, parameters.map { Dual($0) }, final: { s = $0; d = $1 })
         return (s.v, d.v)
+    }
+
+    /// 오차를 잰 복습마다(첫 복습 뒤, 하루 이상 지나서 본 것) 그 순간 예측한 떠올릴 확률, 기록 순서대로
+    public static func predictedRecall(_ history: [Review], parameters: [Double]) -> [Double] {
+        var out: [Double] = []
+        _ = forward(history, parameters.map { Dual($0) }, observe: { out.append($0) })
+        return out
     }
 
     // MARK: 맞추기
@@ -257,7 +277,8 @@ public enum FSRSOptimizer {
 
     /// 카드 한 장의 오차 합(기울기 포함)과 잰 복습 수
     private static func forward(_ h: [Review], _ w: [Dual],
-                                final: ((Dual, Dual) -> Void)? = nil) -> (Dual, Int) {
+                                final: ((Dual, Dual) -> Void)? = nil,
+                                observe: ((Double) -> Void)? = nil) -> (Dual, Int) {
         guard let first = h.first else { return (Dual(0), 0) }
         let decay = -w[20]
         let factor = pow(0.9, 1 / decay) - 1
@@ -283,6 +304,7 @@ public enum FSRSOptimizer {
                 s = clampS(s * increase)
             } else {
                 let R = pow(1 + factor * Double(review.days) / s, decay)
+                observe?(R.v)
                 let p = R.v < 1e-6 ? Dual(1e-6) : (R.v > 1 - 1e-6 ? Dual(1 - 1e-6) : R)
                 loss = loss - (r == .again ? log(1 - p) : log(p))
                 count += 1

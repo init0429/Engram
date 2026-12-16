@@ -70,6 +70,8 @@ public final class StudySettings: ObservableObject {
     @Published public var typeAnswers: Bool { didSet { defaults.set(typeAnswers, forKey: "study.typeAnswers") } }
     /// 정답을 보기 전에 얼마나 확실한지(확실해요 / 아마도 / 모르겠어요) 고른다. 과목 단계가 묻는 카드는 늘 묻는다.
     @Published public var askConfidence: Bool { didSet { defaults.set(askConfidence, forKey: "study.askConfidence") } }
+    /// 읽기를 마칠 때 다음 복습에서 얼마나 떠올릴지 묻고, 나중에 실제 결과와 견준다
+    @Published public var askPrediction: Bool { didSet { defaults.set(askPrediction, forKey: "study.askPrediction") } }
     /// 평가를 두 버튼(다시 / 알았어요)으로
     @Published public var twoButtons: Bool { didSet { defaults.set(twoButtons, forKey: "study.twoButtons") } }
     /// 가리기 모드에서 확인한 결과를 복습 일정과 공부 기록에 넣는다
@@ -190,6 +192,7 @@ public final class StudySettings: ObservableObject {
         _typeAnswers = Published(initialValue: d.bool(forKey: "study.typeAnswers"))
         _twoButtons = Published(initialValue: d.bool(forKey: "study.twoButtons"))
         _askConfidence = Published(initialValue: d.bool(forKey: "study.askConfidence"))
+        _askPrediction = Published(initialValue: d.object(forKey: "study.askPrediction") as? Bool ?? true)
         _recallFeedback = Published(initialValue: d.object(forKey: "study.recallFeedback") as? Bool ?? true)
         _coverWhileSummarizing = Published(initialValue: d.object(forKey: "study.coverSummary") as? Bool ?? true)
         _coaching = Published(initialValue: d.object(forKey: "study.coaching") as? Bool ?? true)

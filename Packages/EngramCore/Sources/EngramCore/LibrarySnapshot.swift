@@ -16,10 +16,13 @@ public struct LibrarySnapshot: Codable, Equatable, Sendable {
     public var folders: [Folder]?
     public var reviewLog: [ReviewEvent]?
     public var studySeconds: [String: Double]?
+    /// 읽기를 마칠 때 적어 둔 다음 복습 예상 (v0.10)
+    public var predictions: [RecallPrediction]?
 
     public init(formatVersion: Int? = LibrarySnapshot.currentFormat, documents: [DocumentRecord] = [],
                 cards: [Card] = [], activity: [String: Int] = [:], newIntroduced: [String: Int]? = nil,
-                folders: [Folder]? = nil, reviewLog: [ReviewEvent]? = nil, studySeconds: [String: Double]? = nil) {
+                folders: [Folder]? = nil, reviewLog: [ReviewEvent]? = nil, studySeconds: [String: Double]? = nil,
+                predictions: [RecallPrediction]? = nil) {
         self.formatVersion = formatVersion
         self.documents = documents
         self.cards = cards
@@ -28,12 +31,13 @@ public struct LibrarySnapshot: Codable, Equatable, Sendable {
         self.folders = folders
         self.reviewLog = reviewLog
         self.studySeconds = studySeconds
+        self.predictions = predictions
     }
 
     public var format: Int { formatVersion ?? 1 }
 
     enum CodingKeys: String, CodingKey {
-        case formatVersion, documents, cards, activity, newIntroduced, folders, reviewLog, history, studySeconds
+        case formatVersion, documents, cards, activity, newIntroduced, folders, reviewLog, history, studySeconds, predictions
     }
 
     public init(from decoder: Decoder) throws {
@@ -45,6 +49,7 @@ public struct LibrarySnapshot: Codable, Equatable, Sendable {
         newIntroduced = try c.decodeIfPresent([String: Int].self, forKey: .newIntroduced)
         folders = try c.decodeIfPresent([Folder].self, forKey: .folders)
         studySeconds = try c.decodeIfPresent([String: Double].self, forKey: .studySeconds)
+        predictions = try c.decodeIfPresent([RecallPrediction].self, forKey: .predictions)
         // 형식 3 은 카드별로 묶은 history, 그 전은 reviewLog
         if let packed = try c.decodeIfPresent(ReviewHistory.self, forKey: .history) {
             reviewLog = packed.events
@@ -62,6 +67,7 @@ public struct LibrarySnapshot: Codable, Equatable, Sendable {
         try c.encodeIfPresent(newIntroduced, forKey: .newIntroduced)
         try c.encodeIfPresent(folders, forKey: .folders)
         try c.encodeIfPresent(studySeconds, forKey: .studySeconds)
+        try c.encodeIfPresent(predictions, forKey: .predictions)
         if let reviewLog {
             if format >= 3 {
                 try c.encode(ReviewHistory(events: reviewLog), forKey: .history)

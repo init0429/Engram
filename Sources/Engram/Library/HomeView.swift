@@ -20,6 +20,9 @@ struct HomeView: View {
                     // 한 주가 16pt — 폭에 맞춰 최대 1년까지 보여 준다
                     StudyCalendar(weeks: min(53, max(12, Int((width - 40) / 16))))
                     ReviewForecast(counts: store.forecast(days: 14), newWaiting: store.newWaiting)
+                    if !store.reviewLog.isEmpty || !store.predictions.isEmpty {
+                        StudyInsights()
+                    }
                     if store.documents.isEmpty {
                         emptyState
                     } else {

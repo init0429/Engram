@@ -74,6 +74,10 @@ struct ContentView: View {
             FolderEditorSheet(draft: draft)
                 .environmentObject(app)
         }
+        .sheet(item: $app.predictionAsk) { ask in
+            PredictionSheet(ask: ask)
+                .environmentObject(store)
+        }
         .onChange(of: app.selection) { old, new in
             if new == .review, old != .review { app.saveAll() }
             if old == .review, new != .review { app.review = nil }

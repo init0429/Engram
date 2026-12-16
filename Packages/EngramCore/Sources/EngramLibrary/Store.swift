@@ -16,6 +16,8 @@ public final class Store: ObservableObject {
     @Published public private(set) var reviewLog: [ReviewEvent] = []
     /// "yyyy-MM-dd" → 그날 문서를 읽은 시간(초)
     @Published public private(set) var studySeconds: [String: Double] = [:]
+    /// 읽기를 마칠 때 적어 둔 다음 복습 예상
+    @Published public private(set) var predictions: [RecallPrediction] = []
     /// 튜토리얼 연습 문서들
     private(set) var practiceIDs: Set<UUID> = []
 
@@ -88,6 +90,7 @@ public final class Store: ObservableObject {
         folders = snap.folders ?? []
         reviewLog = snap.reviewLog ?? []
         studySeconds = snap.studySeconds ?? [:]
+        predictions = snap.predictions ?? []
         // 예전 버전에서 만든 튜토리얼 문서도 연습 문서로
         for i in documents.indices where Store.isTutorialPath(documents[i].path) {
             documents[i].isPractice = true
@@ -97,7 +100,8 @@ public final class Store: ObservableObject {
 
     public var snapshot: LibrarySnapshot {
         LibrarySnapshot(documents: documents, cards: cards, activity: activity, newIntroduced: newIntroduced,
-                        folders: folders, reviewLog: reviewLog, studySeconds: studySeconds)
+                        folders: folders, reviewLog: reviewLog, studySeconds: studySeconds,
+                        predictions: predictions.isEmpty ? nil : predictions)
     }
 
     public func scheduleSave() {
@@ -288,9 +292,26 @@ public final class Store: ObservableObject {
         scheduleSave()
     }
 
+    /// 읽기를 마칠 때 적은 다음 복습 예상을 남긴다 (오래된 것부터 지워 최근 것만 둔다)
+    public func addPrediction(_ p: RecallPrediction) {
+        predictions.append(p)
+        if predictions.count > Store.predictionLimit {
+            predictions.removeFirst(predictions.count - Store.predictionLimit)
+        }
+        scheduleSave()
+    }
+
+    public static let predictionLimit = 500
+
+    /// 이 문서에서 마지막으로 다음 복습을 예상한 때
+    public func lastPrediction(docID: UUID) -> Date? {
+        predictions.last { $0.docID == docID }?.date
+    }
+
     public func removeDocument(_ id: UUID) {
         documents.removeAll { $0.id == id }
         cards.removeAll { $0.docID == id }
+        predictions.removeAll { $0.docID == id }
         scheduleSave()
     }
 

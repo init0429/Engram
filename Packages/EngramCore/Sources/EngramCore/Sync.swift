@@ -320,6 +320,16 @@ public enum SyncMerge {
         // 기록은 지우지 않는다 (형식 3). 테스트에서만 한도를 줄 수 있다.
         if let limit = reviewLogLimit, log.count > limit { log.removeFirst(log.count - limit) }
 
+        // 다음 복습 예상은 고치지 않으니 모두 합친다
+        var predictions = local.predictions ?? []
+        var known = Set(predictions.map(\.id))
+        for remote in others {
+            for p in remote.library.predictions ?? [] where known.insert(p.id).inserted {
+                predictions.append(p)
+            }
+        }
+        predictions = predictions.filter { docIDs.contains($0.docID) }.sorted { $0.date < $1.date }
+
         // 하루 기록: 이 기기 몫 = 지금 값 - 지난번에 받은 다른 기기 몫. 다른 기기 몫을 새로 받아 더한다.
         let current = DayCounters(reviews: local.activity, newCards: local.newIntroduced ?? [:],
                                   seconds: local.studySeconds ?? [:])
@@ -335,6 +345,7 @@ public enum SyncMerge {
         library.activity = total.reviews
         library.newIntroduced = (local.newIntroduced == nil && total.newCards.isEmpty) ? nil : total.newCards
         library.studySeconds = (local.studySeconds == nil && total.seconds.isEmpty) ? nil : total.seconds
+        library.predictions = (local.predictions == nil && predictions.isEmpty) ? nil : predictions
 
         return SyncMergeResult(library: library, ledger: ledger, changed: library != local, arrivedDocuments: arrived)
     }
@@ -347,6 +358,7 @@ public enum SyncMerge {
         out.documents.removeAll { practice.contains($0.id) }
         out.cards.removeAll { practice.contains($0.docID) }
         out.reviewLog = library.reviewLog?.filter { !practice.contains($0.docID) }
+        out.predictions = library.predictions?.filter { !practice.contains($0.docID) }
         return out
     }
 
