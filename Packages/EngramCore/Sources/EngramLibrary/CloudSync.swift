@@ -269,6 +269,8 @@ public final class CloudSync: ObservableObject {
         var localPDFs: [UUID: URL]
         var busy: Set<UUID>
         var now: Date
+        /// 합칠 때 두 기기 복습을 다시 풀어 보는 목표 기억률
+        var retention: Double = FSRS.defaultRetention
     }
 
     struct PassOutput {
@@ -293,7 +295,8 @@ public final class CloudSync: ObservableObject {
             if let url = store.resolvedURL(for: doc) { pdfs[doc.id] = url }
         }
         store.pdfFallback = fallback
-        return PassInput(library: library, localPDFs: pdfs, busy: busyDocuments(), now: Date())
+        return PassInput(library: library, localPDFs: pdfs, busy: busyDocuments(), now: Date(),
+                         retention: StudySettings.shared.retention)
     }
 
     func performPass(_ input: PassInput, root: URL) -> PassOutput {
@@ -314,7 +317,8 @@ public final class CloudSync: ObservableObject {
         out.otherDevices = remotes.map(\.deviceName).sorted()
 
         // 2. 합치기
-        let merged = SyncMerge.merge(local: input.library, ledger: ledger, remotes: remotes)
+        let merged = SyncMerge.merge(local: input.library, ledger: ledger, remotes: remotes,
+                                     retention: input.retention)
         ledger = merged.ledger
         out.merged = merged
 

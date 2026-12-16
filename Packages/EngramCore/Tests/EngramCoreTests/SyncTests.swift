@@ -167,6 +167,60 @@ struct SyncTests {
         #expect(mac.library.reviewLog?.count == 2)
     }
 
+    /// 복습 화면이 하는 일: 일정을 다음으로 넘기고 기록을 남긴다
+    static func review(_ device: inout Device, at now: Date, _ rating: Rating) {
+        var card = device.library.cards[0]
+        card.srs = Scheduler.schedule(card, rating, now: now, retention: FSRS.defaultRetention)
+        device.library.cards[0] = card
+        let e = ReviewEvent(cardID: card.id, docID: card.docID, date: now, rating: rating.rawValue, seconds: 4, kind: .review)
+        device.library.reviewLog = (device.library.reviewLog ?? []) + [e]
+    }
+
+    @Test("두 기기에서 번갈아 복습하면 어느 쪽 복습도 일정에서 빠지지 않는다")
+    func alternatingReviews() {
+        let card = makeCard(doc: docA, page: 1, phase: .new)
+        var mac = Device("mac", library: LibrarySnapshot(documents: [doc(docA, "생물")], cards: [card]))
+        var ipad = Device("ipad")
+        ipad.receive([mac.save(at: t0)], at: t0)
+
+        // 주고받기 전에 두 기기에서 따로 복습한다: 맥이 먼저, iPad 가 나중
+        Self.review(&mac, at: t0 + 100, .good)
+        let fromMac = mac.save(at: t0 + 150)
+        Self.review(&ipad, at: t0 + 200, .again)
+        let fromIPad = ipad.save(at: t0 + 250)
+        mac.receive([fromIPad], at: t0 + 300)
+        ipad.receive([fromMac], at: t0 + 300)
+
+        var expected = card
+        for (at, rating) in [(t0 + 100, Rating.good), (t0 + 200, .again)] {
+            expected.srs = Scheduler.schedule(expected, rating, now: at, retention: FSRS.defaultRetention)
+        }
+        for d in [mac, ipad] {
+            #expect(d.library.cards[0].srs.reps == 2)
+            #expect(d.library.cards[0].srs == expected.srs)
+        }
+
+        // 다시 푼 일정은 이 기기가 고친 것으로 치지 않아서, 주고받기가 끝없이 이어지지 않는다
+        let stamps = mac.ledger.stamps
+        let again = mac.receive([ipad.save(at: t0 + 400)], at: t0 + 400)
+        #expect(!again.changed)
+        _ = mac.save(at: t0 + 500)
+        #expect(mac.ledger.stamps == stamps)
+
+        // 이어서 맥에서 복습하고, 그사이 iPad 는 메모만 고친다 (맥 복습을 받기 전)
+        Self.review(&mac, at: t0 + 2 * day, .good)
+        let macAgain = mac.save(at: t0 + 2 * day + 10)
+        ipad.library.cards[0].note = "iPad 메모"
+        let ipadNote = ipad.save(at: t0 + 2 * day + 20)
+        mac.receive([ipadNote], at: t0 + 2 * day + 30)
+        ipad.receive([macAgain], at: t0 + 2 * day + 30)
+        expected.srs = Scheduler.schedule(expected, .good, now: t0 + 2 * day, retention: FSRS.defaultRetention)
+        for d in [mac, ipad] {
+            #expect(d.library.cards[0].note == "iPad 메모")
+            #expect(d.library.cards[0].srs == expected.srs)
+        }
+    }
+
     @Test("튜토리얼 연습 문서는 주고받지 않는다")
     func practiceStaysLocal() {
         let tutorial = DocumentRecord(id: docB, title: "튜토리얼", path: "/x/Engram/Engram 튜토리얼.pdf",

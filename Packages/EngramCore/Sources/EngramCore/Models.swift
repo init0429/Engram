@@ -413,6 +413,8 @@ public struct Card: Codable, Identifiable, Equatable, Sendable {
     public var steps: [String]? = nil
     /// 그려서 떠올리기 (v0.11): 가리개 카드에서 무엇을 그릴지 안내. 있으면 iPad 복습에서 그려 보기를 먼저 권한다.
     public var sketch: String? = nil
+    /// 일정을 처음부터 다시 시작한 때 (v0.12). 동기화에서 기록으로 일정을 다시 풀 때 이보다 앞선 복습은 빼고 센다.
+    public var resetAt: Date? = nil
 
     public init(id: UUID, docID: UUID, page: Int, kind: CardKind, mark: Mark? = nil,
                 prompt: String, answer: String, rect: CGRect? = nil, createdAt: Date = Date(),

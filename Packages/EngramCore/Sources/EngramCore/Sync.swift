@@ -236,7 +236,8 @@ public enum SyncMerge {
     /// 이 기기 라이브러리와 다른 기기 파일들을 합친다.
     /// local 은 방금 저장한 상태여야 한다 (먼저 ledger.observe 로 이 기기의 변화를 적어 둔다).
     public static func merge(local: LibrarySnapshot, ledger: SyncLedger, remotes: [DeviceFile],
-                             reviewLogLimit: Int? = nil) -> SyncMergeResult {
+                             reviewLogLimit: Int? = nil,
+                             retention: Double = FSRS.defaultRetention) -> SyncMergeResult {
         var ledger = ledger
         let others = remotes.filter { $0.deviceID != ledger.deviceID && $0.format <= DeviceFile.currentFormat }
             .sorted { $0.deviceID < $1.deviceID }
@@ -304,7 +305,7 @@ public enum SyncMerge {
         let folders = pick(local.folders ?? [], remoteItems: { $0.library.folders ?? [] }, id: \.id,
                            key: SyncKeys.folder, fingerprint: { SyncKeys.fingerprint($0) }, adopt: { incoming, _ in incoming })
         let docIDs = Set(documents.map(\.id))
-        let cards = pick(local.cards, remoteItems: { $0.library.cards }, id: \.id,
+        var cards = pick(local.cards, remoteItems: { $0.library.cards }, id: \.id,
                          key: SyncKeys.card, fingerprint: { SyncKeys.fingerprint($0) }, adopt: { incoming, _ in incoming })
             .filter { docIDs.contains($0.docID) }
 
@@ -319,6 +320,17 @@ public enum SyncMerge {
         log.sort { $0.date < $1.date }
         // 기록은 지우지 않는다 (형식 3). 테스트에서만 한도를 줄 수 있다.
         if let limit = reviewLogLimit, log.count > limit { log.removeFirst(log.count - limit) }
+
+        // 나중에 고친 카드만 남기면 다른 기기에서 한 복습이 일정에서 빠진다. 합친 기록으로 일정을 다시 푼다.
+        // 두 기기가 같은 카드·같은 기록으로 같은 답을 내니, 다시 푼 것은 이 기기가 고친 것으로 치지 않는다.
+        let byCard = Dictionary(grouping: log, by: \.cardID)
+        for i in cards.indices {
+            guard let events = byCard[cards[i].id] else { continue }
+            let replayed = ScheduleReplay.reconcile(cards[i], events: events, retention: retention)
+            guard replayed != cards[i] else { continue }
+            cards[i] = replayed
+            ledger.fingerprints[SyncKeys.card(replayed.id)] = SyncKeys.fingerprint(replayed)
+        }
 
         // 다음 복습 예상은 고치지 않으니 모두 합친다
         var predictions = local.predictions ?? []

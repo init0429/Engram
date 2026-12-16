@@ -73,6 +73,14 @@ public final class Store: ObservableObject {
                 NSLog("Engram: 저장 형식 \(report.from) → \(LibrarySnapshot.currentFormat), 기억 상태 다시 계산 \(report.recomputed)장, 그대로 옮김 \(report.kept)장")
                 migrated = true
             }
+            if !readOnly {
+                // 예전에 처음부터 다시 한 카드: 동기화가 지난 복습을 다시 풀지 않게 기준을 적는다
+                let base = ScheduleReplay.baseline(cards: snap.cards, log: snap.reviewLog ?? [])
+                if base.marked > 0 {
+                    snap.cards = base.cards
+                    migrated = true
+                }
+            }
             apply(snap)
             if migrated { saveNow() }
         } catch {
@@ -603,6 +611,7 @@ public final class Store: ObservableObject {
     public func resetCard(_ id: UUID) {
         guard let i = cards.firstIndex(where: { $0.id == id }) else { return }
         cards[i].srs = SRSState()
+        cards[i].resetAt = Date()
         scheduleSave()
     }
 
