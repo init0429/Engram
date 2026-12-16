@@ -6,7 +6,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// 왼쪽: 공부(복습·틀린 문제·공부 기록)와 폴더별 문서. 오른쪽: 고른 화면.
-/// 좁은 화면(iPhone)에서는 PadCompactRoot 가 대신 쓰인다.
+/// iPhone 에서는 PhoneRootView 가 대신 쓰인다.
 struct PadRootView: View {
     /// 카드 후보 창 등에서 설정을 열어 달라고 할 때
     static let openSettings = Notification.Name("EngramPadOpenSettings")
@@ -14,6 +14,8 @@ struct PadRootView: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var sync: CloudSync
     @EnvironmentObject private var settings: StudySettings
+    @EnvironmentObject private var route: AppRoute
+    @EnvironmentObject private var focus: FocusFilter
 
     enum Destination: Hashable {
         case review
@@ -30,6 +32,8 @@ struct PadRootView: View {
     @State private var folderDraft: PadFolderDraft?
     @State private var surveying = false
     @State private var cram: PadCram?
+    /// 위젯·바로가기에서 연 'N분 복습'
+    @State private var quick: QuickReview?
 
     private var folders: [Folder] { store.folders }
 
@@ -48,7 +52,7 @@ struct PadRootView: View {
             List(selection: $selection) {
                 Section("공부") {
                     NavigationLink(value: Destination.review) {
-                        row("복습", symbol: "rectangle.stack", count: store.dueCount())
+                        row("복습", symbol: "rectangle.stack", count: store.dueCards(scope: focus.scope(in: store)).count)
                     }
                     NavigationLink(value: Destination.mistakes) {
                         row("틀린 문제", symbol: "exclamationmark.arrow.triangle.2.circlepath", count: mistakeCount)
@@ -158,6 +162,15 @@ struct PadRootView: View {
         .sheet(isPresented: $surveying) {
             ProfileSurveySheet(initial: nil) { surveying = false }
         }
+        .sheet(item: $quick) { q in
+            NavigationStack {
+                PadReviewView(limit: q.cards)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("닫기") { quick = nil } }
+                    }
+            }
+        }
+        .onReceive(route.$pending) { handle($0) }
         .alert("가져오지 못했어요", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
             Button("확인", role: .cancel) {}
         } message: {
@@ -166,9 +179,29 @@ struct PadRootView: View {
         .onAppear {
             // 처음 켤 때 나를 알려 주는 설문 (건너뛸 수 있다)
             if !settings.profileAsked { surveying = true }
+            handle(route.pending)
         }
         .onReceive(NotificationCenter.default.publisher(for: Self.openSettings)) { _ in
             showSettings = true
+        }
+    }
+
+    /// 위젯·바로가기·Siri 요청
+    private func handle(_ link: EngramLink?) {
+        guard let link else { return }
+        route.pending = nil
+        switch link {
+        case .review(let minutes):
+            if let minutes {
+                let today = store.todaySnapshot(scope: focus.scope(in: store))
+                quick = QuickReview(minutes: minutes, cards: max(1, today.cards(forMinutes: minutes)))
+            } else {
+                selection = .review
+            }
+        case .mistakes:
+            selection = .mistakes
+        case .today:
+            selection = .review
         }
     }
 
@@ -444,9 +477,13 @@ enum PadImporter {
 }
 
 struct PadSettingsView: View {
+    @EnvironmentObject private var store: Store
     @EnvironmentObject private var sync: CloudSync
     @EnvironmentObject private var settings: StudySettings
+    @EnvironmentObject private var focus: FocusFilter
     @Environment(\.dismiss) private var dismiss
+    /// iPhone 의 설정 탭 (닫기 단추가 없다)
+    var inTab = false
     @State private var surveying = false
     @State private var findingExams = false
 
@@ -490,6 +527,16 @@ struct PadSettingsView: View {
                     Toggle("가리기에서 떠올렸는지 묻기", isOn: $settings.recallFeedback)
                 }
                 Section {
+                    if let label = focus.label(in: store) {
+                        LabeledContent("지금 복습하는 폴더", value: label)
+                        Button("필터 끄기") { focus.folderIDs = [] }
+                    }
+                } header: {
+                    Text("집중 모드")
+                } footer: {
+                    Text("설정 앱 › 집중 모드 › (집중 모드 고르기) › 집중 모드 필터 › Engram 에서 폴더를 고르면, 그 집중 모드가 켜져 있는 동안 그 폴더의 카드만 복습하고 위젯도 그 폴더만 세요.")
+                }
+                Section {
                     NavigationLink("AI 도우미") {
                         AssistantSettingsTab(study: settings)
                             .navigationTitle("AI 도우미")
@@ -500,8 +547,10 @@ struct PadSettingsView: View {
             }
             .navigationTitle("설정")
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("완료") { dismiss() }
+                if !inTab {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("완료") { dismiss() }
+                    }
                 }
             }
             .sheet(isPresented: $surveying) {

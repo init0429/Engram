@@ -28,6 +28,10 @@
     <dict/>
     <key>UIRequiresFullScreen</key>
     <false/>
+    <key>UISupportedInterfaceOrientations</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+    </array>
     <key>UISupportedInterfaceOrientations~ipad</key>
     <array>
         <string>UIInterfaceOrientationPortrait</string>
@@ -35,6 +39,21 @@
         <string>UIInterfaceOrientationLandscapeLeft</string>
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
+    <!-- 위젯·바로가기에서 앱을 여는 주소 (engram://review?minutes=10 등) -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>engram</string>
+            </array>
+        </dict>
+    </array>
+    <!-- 위젯과 같이 쓰는 App Group. project.yml 의 ENGRAM_APP_GROUP 에서 온다. 비어 있으면 위젯이 '앱을 열어 주세요'만 보인다. -->
+    <key>EngramAppGroup</key>
+    <string>$(ENGRAM_APP_GROUP)</string>
     <!-- iCloud 컨테이너 ID. project.yml 의 ENGRAM_ICLOUD_CONTAINER 에서 온다. 비어 있으면 동기화가 꺼진 채로 동작한다. -->
     <key>EngramICloudContainer</key>
     <string>$(ENGRAM_ICLOUD_CONTAINER)</string>

@@ -2,14 +2,17 @@ import EngramCore
 import EngramLibrary
 import EngramViews
 import SwiftUI
+import UIKit
 
-/// Engram iPad 앱. 맥 앱과 같은 코어(EngramCore)와 저장소(EngramLibrary)를 쓰고,
-/// iCloud 로 문서·필기·카드·복습 기록을 맞춘다.
+/// Engram iPad·iPhone 앱. 맥 앱과 같은 코어(EngramCore)와 저장소(EngramLibrary)를 쓰고,
+/// iCloud 로 문서·필기·카드·복습 기록을 맞춘다. iPhone 에서는 복습·틀린 문제·오늘 할 일만 한다.
 @main
 struct EngramPadApp: App {
     @StateObject private var store = Store.shared
     @StateObject private var sync = CloudSync.shared
     @StateObject private var settings = StudySettings.shared
+    @StateObject private var route = AppRoute.shared
+    @StateObject private var focus = FocusFilter.shared
     @Environment(\.scenePhase) private var phase
 
     init() {
@@ -19,12 +22,25 @@ struct EngramPadApp: App {
         CloudSync.shared.start()
     }
 
+    @ViewBuilder
+    private var root: some View {
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            PhoneRootView()
+        } else {
+            PadRootView()
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
-            PadRootView()
+            root
                 .environmentObject(store)
                 .environmentObject(sync)
                 .environmentObject(settings)
+                .environmentObject(route)
+                .environmentObject(focus)
+                .onOpenURL { route.open($0) }
+                .onAppear { TodayPublisher.shared.start(store: Store.shared, focus: FocusFilter.shared) }
                 .task {
                     // 내 기록으로 FSRS 다시 맞추기: 한 달에 한 번이나 기록이 두 배가 됐을 때만 (뒤에서 계산)
                     try? await Task.sleep(for: .seconds(8))
@@ -39,6 +55,7 @@ struct EngramPadApp: App {
             case .background:
                 NotificationCenter.default.post(name: PadReaderModel.saveAll, object: nil)
                 Store.shared.saveNow()
+                TodayPublisher.shared.publish(store: Store.shared, focus: FocusFilter.shared)
             default:
                 break
             }

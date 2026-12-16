@@ -9,6 +9,8 @@ import UIKit
 /// 복습: 먼저 떠올리고(펜슬로 연습장에 써 봐도 좋다), 정답을 본 다음 스스로 평가한다.
 /// 문제 카드는 번호를 고르거나 답을 써서 채점하고, 서술형은 써 본 답에 빠진 요소를, 순서 카드는 단계를 맞춘다 (맥과 같다).
 /// 일정은 맥과 같은 FSRS-6 이고, 기록은 iCloud 로 맥과 합쳐진다. 펜슬 두 번 톡 = 정답 보기.
+/// 연습장에 쓴 짧은 답은 기기 안에서 글자로 읽어 정답과 견주고 평가 단추를 미리 골라 둔다 (v0.12).
+/// iPhone 에서는 연습장 없이 떠올리고 평가한다.
 struct PadReviewView: View {
     enum Mode: Hashable {
         /// 오늘 복습할 카드
@@ -25,6 +27,7 @@ struct PadReviewView: View {
 
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var settings: StudySettings
+    @EnvironmentObject private var focus: FocusFilter
 
     @State private var queue: [UUID] = []
     @State private var revealed = false
@@ -40,9 +43,14 @@ struct PadReviewView: View {
     @State private var problemResult: Bool?
     @State private var mistake: MistakeReason?
     @State private var parsons: [String] = []
+    // 연습장에 쓴 손글씨를 읽어 정답과 견준 결과
+    @State private var handwriting: HandwrittenAnswer.Result?
+    @State private var readingInk = false
 
     private var current: Card? { queue.first.flatMap { store.card(id: $0) } }
     private var cram: Bool { mode != .due }
+    /// iPhone 에는 펜슬이 없어 연습장·그려서 떠올리기를 뺀다
+    private var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
 
     var body: some View {
         Group {
@@ -77,7 +85,8 @@ struct PadReviewView: View {
         var cards: [Card]
         switch mode {
         case .due:
-            let due = store.dueCards()
+            // 집중 모드 필터가 있으면 고른 폴더 것만
+            let due = store.dueCards(scope: focus.scope(in: store))
             cards = ReviewQueue.build(due, subject: { store.activeSubject(ofDoc: $0) }, order: settings.reviewOrder,
                                       rank: ReviewQueue.documentRank(store))
         case .mistakes:
@@ -100,6 +109,8 @@ struct PadReviewView: View {
         typed = ""
         problemResult = nil
         mistake = nil
+        handwriting = nil
+        readingInk = false
         if let card = current, card.variant == .sequence, let steps = card.steps {
             parsons = ParsonsBoard.shuffled(steps)
         } else {
@@ -165,12 +176,12 @@ struct PadReviewView: View {
                 .frame(maxWidth: .infinity)
             }
 
-            if !usesInput(card) {
+            if !usesInput(card) && !isPhone {
                 ScratchPad(drawing: $drawing, onDoubleTap: { if !revealed { reveal() } })
                     .frame(height: revealed ? 120 : 220)
                     .background(Color(uiColor: .secondarySystemBackground))
                     .overlay(alignment: .topLeading) {
-                        Text(drawing.strokes.isEmpty ? "연습장 — 펜슬로 답을 써 보세요 (펜슬 두 번 톡: 정답 보기)" : "")
+                        Text(drawing.strokes.isEmpty ? "연습장 — 펜슬로 답을 써 보세요. 짧은 답은 정답과 견줘 줘요 (펜슬 두 번 톡: 정답 보기)" : "")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                             .padding(10)
@@ -205,7 +216,7 @@ struct PadReviewView: View {
         case .occlusion:
             PageSnippet(card: card, masked: !revealed)
                 .frame(maxHeight: 360)
-            if !revealed, SketchRegion.canSketch(card) {
+            if !revealed, !isPhone, SketchRegion.canSketch(card) {
                 sketchPrompt(card)
             }
         }
@@ -292,6 +303,7 @@ struct PadReviewView: View {
             }
         } else {
             plainBack(card)
+            if readingInk || handwriting != nil { handwritingRow }
         }
         if card.variant == .essay {
             RubricCheck(typed: typed, elements: card.rubric ?? [])
@@ -323,6 +335,32 @@ struct PadReviewView: View {
         }
     }
 
+    /// 손글씨로 쓴 답을 읽은 결과
+    private var handwritingRow: some View {
+        HStack(spacing: 10) {
+            if let h = handwriting {
+                Image(systemName: h.verdict == .match ? "checkmark.circle.fill"
+                      : h.verdict == .close ? "questionmark.circle.fill" : "xmark.circle")
+                    .font(.title3)
+                    .foregroundStyle(h.verdict == .match ? Color.green : h.verdict == .close ? Color.orange : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(h.verdict.label).font(.callout.weight(.semibold))
+                    if !h.read.isEmpty {
+                        Text("읽은 손글씨: \(h.read)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                ProgressView()
+                Text("손글씨를 읽는 중…").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color(uiColor: .secondarySystemBackground)))
+    }
+
     /// 서술형 답을 직접 써 봤을 때만 빠진 점을 짚어 준다
     private func wantsFeedback(_ card: Card) -> Bool {
         card.variant == .essay && typed.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
@@ -351,6 +389,7 @@ struct PadReviewView: View {
             let matched = Rubric.matches(answer: typed, elements: rubric).filter { $0 }.count
             return Rubric.suggestedRating(matched: matched, total: rubric.count)
         }
+        if let h = handwriting { return HandwrittenAnswer.suggestedRating(h.verdict) }
         return nil
     }
 
@@ -402,6 +441,24 @@ struct PadReviewView: View {
 
     private func reveal() {
         revealed = true
+        readHandwriting()
+    }
+
+    /// 연습장에 짧은 답을 써 봤으면 글자로 읽어 정답과 견준다 (기기 안에서, 평가는 사람이 한다)
+    private func readHandwriting() {
+        guard let card = current, !isPhone, !usesInput(card), card.kind != .occlusion, card.problem == nil,
+              !drawing.strokes.isEmpty else { return }
+        let answer = ShortAnswer.normalize(card.answer)
+        guard !answer.isEmpty, answer.count <= 20 else { return }
+        let id = card.id
+        let ink = drawing
+        readingInk = true
+        Task { @MainActor in
+            let candidates = await HandwritingReader.read(ink)
+            guard current?.id == id, revealed else { return }
+            readingInk = false
+            handwriting = HandwrittenAnswer.check(candidates: candidates, answer: card.answer)
+        }
     }
 
     private func rate(_ card: Card, _ rating: Rating) {

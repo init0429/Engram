@@ -1,5 +1,5 @@
 #!/bin/bash
-# iPad 앱 코드를 Xcode 없이 컴파일 검사한다 (맥 Catalyst 대상으로 타입 검사).
+# iPad·iPhone 앱과 위젯 코드를 Xcode 없이 컴파일 검사한다 (맥 Catalyst 대상으로 타입 검사).
 # UIKit·PencilKit·PDFKit·SwiftUI 를 쓰는 코드가 맞게 쓰였는지 본다. 실제 iPadOS 빌드는 GitHub Actions 에서 한다.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -28,4 +28,8 @@ echo "▸ iPad 앱 (Catalyst 타입 검사)"
 find iPad/Engram -name '*.swift' -print0 | xargs -0 swiftc "${FLAGS[@]}" -swift-version 5 -parse-as-library \
   -module-name EngramPad -typecheck -warnings-as-errors
 
-echo "✓ iPad 코드 컴파일 검사 통과"
+echo "▸ 위젯 (Catalyst 타입 검사)"
+swiftc "${FLAGS[@]}" -swift-version 5 -parse-as-library -module-name EngramWidgets -typecheck -warnings-as-errors \
+  iPad/Widgets/*.swift
+
+echo "✓ iPad·iPhone 앱과 위젯 코드 컴파일 검사 통과"

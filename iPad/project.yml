@@ -1,9 +1,9 @@
-# Engram iPad 앱 — XcodeGen 프로젝트 정의
+# Engram iPad·iPhone 앱과 위젯 — XcodeGen 프로젝트 정의
 #   brew install xcodegen
 #   cd iPad && xcodegen         → EngramPad.xcodeproj 가 생긴다 (git 에는 넣지 않는다)
 #
-# 아래 'Apple 계정이 필요한 값' 세 가지를 채워야 기기에 설치하고 iCloud 를 쓸 수 있다.
-# 비워 둔 채로도 시뮬레이터·CI 빌드(서명 없이)는 된다. README 'iPad 앱과 iCloud' 참고.
+# 아래 'Apple 계정이 필요한 값' 네 가지를 채워야 기기에 설치하고 iCloud·위젯을 쓸 수 있다.
+# 비워 둔 채로도 시뮬레이터·CI 빌드(서명 없이)는 된다. README 'iPad·iPhone 앱과 iCloud' 참고.
 name: EngramPad
 options:
   deploymentTarget:
@@ -19,6 +19,7 @@ settings:
     DEVELOPMENT_TEAM: ""                                  # 팀 ID (10자리)
     ENGRAM_BUNDLE_ID: "com.theprofessor.engram.ipad"      # iPad 앱 번들 ID
     ENGRAM_ICLOUD_CONTAINER: ""                           # 예: iCloud.com.theprofessor.engram (맥 앱과 같게)
+    ENGRAM_APP_GROUP: ""                                  # 예: group.com.theprofessor.engram (앱과 위젯이 같이 씀)
     # ────────────────────────────────────────────────────
 packages:
   EngramCore:
@@ -32,6 +33,7 @@ targets:
     dependencies:
       - package: EngramCore
         product: EngramCore
+      - target: EngramWidgets
       - sdk: PencilKit.framework
       - sdk: PDFKit.framework
     settings:
@@ -41,9 +43,29 @@ targets:
         INFOPLIST_FILE: Engram/Support/Info.plist
         CODE_SIGN_ENTITLEMENTS: Engram/Support/EngramPad.entitlements
         CODE_SIGN_STYLE: Automatic
-        TARGETED_DEVICE_FAMILY: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"                     # iPhone(복습만)과 iPad
         SUPPORTS_MACCATALYST: NO
         ENABLE_PREVIEWS: YES
+  # 홈·잠금 화면 위젯. 앱이 App Group 폴더에 적어 둔 '오늘 할 일'을 읽는다.
+  EngramWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+    dependencies:
+      - package: EngramCore
+        product: EngramCoreModel
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_NAME: EngramWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: $(ENGRAM_BUNDLE_ID).widgets
+        INFOPLIST_FILE: Widgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Widgets/EngramWidgets.entitlements
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
 schemes:
   EngramPad:
     build:

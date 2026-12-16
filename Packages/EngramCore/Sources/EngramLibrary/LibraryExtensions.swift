@@ -26,3 +26,39 @@ extension ReviewQueue {
         documentRank(folders: store.folders, documents: store.documents)
     }
 }
+
+// MARK: 오늘 할 일 (iPhone 오늘 화면·위젯)
+
+extension Store {
+    /// 고른 폴더들에 든 문서 (연습 문서 제외). 집중 모드 필터에 쓴다.
+    public func docIDs(inFolders folderIDs: Set<UUID>) -> Set<UUID> {
+        Set(documents.filter { doc in
+            guard let f = doc.folderID else { return false }
+            return folderIDs.contains(f) && !doc.practice
+        }.map(\.id))
+    }
+
+    /// 지금 복습할 카드. scope 가 있으면 그 문서들 것만 (집중 모드).
+    public func dueCards(scope: Set<UUID>?, now: Date = Date()) -> [Card] {
+        guard let scope else { return dueCards(now: now) }
+        return dueCards(now: now, docIDs: scope)
+    }
+
+    /// 오늘 할 일 한눈에. scope 가 있으면 그 문서들 것만 센다 (집중 모드).
+    public func todaySnapshot(now: Date = Date(), scope: Set<UUID>? = nil) -> TodaySnapshot {
+        let due = dueCards(scope: scope, now: now)
+        let dueIDs = Set(due.map(\.id))
+        let later = realCards.filter { card in
+            guard !card.isSuspended, card.srs.phase != .new, !dueIDs.contains(card.id) else { return false }
+            return scope?.contains(card.docID) ?? true
+        }
+        var pool = realCards
+        if let scope { pool = pool.filter { scope.contains($0.docID) } }
+        let mistakes = ProblemReview.repeatedMisses(cards: pool, log: reviewLog).count
+        let examFolders = scope == nil ? folders : folders.filter { f in
+            documents.contains { $0.folderID == f.id && scope?.contains($0.id) == true }
+        }
+        return TodaySnapshot.make(due: due, later: later, secondsPerCard: secondsPerCard, reviewedToday: reviewedToday,
+                                  folders: examFolders, mistakes: mistakes, now: now)
+    }
+}

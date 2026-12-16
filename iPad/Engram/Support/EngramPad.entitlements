@@ -2,6 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <!-- 위젯과 '오늘 할 일' 파일을 같이 쓰는 App Group (project.yml 의 ENGRAM_APP_GROUP) -->
+    <key>com.apple.security.application-groups</key>
+    <array>
+        <string>$(ENGRAM_APP_GROUP)</string>
+    </array>
     <!-- 맥 앱과 같은 iCloud 컨테이너를 써야 서로 맞춰진다 (project.yml 의 ENGRAM_ICLOUD_CONTAINER) -->
     <key>com.apple.developer.icloud-container-identifiers</key>
     <array>

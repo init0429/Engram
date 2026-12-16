@@ -35,7 +35,7 @@ jobs:
           ./build.sh
 
   ipad:
-    name: iPad 앱 빌드
+    name: iPad·iPhone 앱 빌드
     runs-on: macos-15
     timeout-minutes: 40
     steps:
@@ -53,8 +53,8 @@ jobs:
           brew install xcodegen
           cd iPad && xcodegen generate
 
-      # 서명 없이 iPadOS 기기용으로 빌드한다 (팀 ID·iCloud 컨테이너가 없어도 되는지 확인)
-      - name: iPadOS 빌드
+      # 서명 없이 iOS 기기용으로 빌드한다 (iPhone·iPad 겸용 앱과 위젯. 팀 ID·iCloud·App Group 이 없어도 되는지 확인)
+      - name: iOS 빌드 (iPad·iPhone, 위젯)
         run: |
           cd iPad
           xcodebuild -project EngramPad.xcodeproj -scheme EngramPad \
