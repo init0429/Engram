@@ -1,0 +1,49 @@
+name: Release
+
+# v 로 시작하는 태그를 올리면 맥 앱을 빌드해서 GitHub Release 를 만든다.
+#   git tag -a v0.9.0 -m "Engram 0.9.0" && git push origin v0.9.0
+# 릴리스 노트는 docs/releases/<태그>.md 를 쓰고, 없으면 커밋으로 만든다.
+# 서명은 ad-hoc 이다 (Developer ID 서명·공증은 Apple 개발자 계정이 생기면 더한다).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  mac:
+    name: 맥 앱 Release
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 가장 새 정식 Xcode 고르기
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -v -i -E 'beta|release_candidate' | sort -V | tail -1)
+          echo "선택: $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          swift --version
+
+      - name: 공유 패키지 단위 테스트
+        run: ./test.sh
+
+      - name: 맥 앱 빌드와 압축
+        run: scripts/package-release.sh "$GITHUB_REF_NAME"
+
+      - name: Release 만들기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          NOTES="docs/releases/$TAG.md"
+          if [ -f "$NOTES" ]; then
+            gh release create "$TAG" build/release/* --verify-tag --title "Engram ${TAG#v}" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" build/release/* --verify-tag --title "Engram ${TAG#v}" --generate-notes
+          fi

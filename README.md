@@ -5,6 +5,10 @@ PDF를 읽으면서 칠하고, 칠한 걸 나중에 가려 놓고 떠올려 보�
 
 맥 앱은 macOS 14 이상, iPad 앱은 iPadOS 17 이상에서 돌아가요. SwiftUI, PDFKit, PencilKit만 써서 따로 설치할 건 없어요.
 
+## 받기
+
+[Releases](https://github.com/init0429/Engram/releases)에서 맥 앱(`Engram-<버전>-mac-arm64.zip`)을 받아요. Apple 실리콘 맥(M1 이상)용이에요. 아직 Apple 개발자 서명이 없어서 처음 열 때 막히면, 시스템 설정 › 개인정보 보호 및 보안에서 **그래도 열기**를 눌러요. 자세한 건 릴리스 노트에 있어요.
+
 ## v0.9에서 바뀐 것
 
 - **처음 켜면 나를 알려 주는 설문이 나와요.** 지금 나(중학생·일반고·특성화고/마이스터고·대학생·N수·자격증), 학년, 준비하는 것, 전공 분야, 간격 복습 경험, 하루 복습 시간을 물어요. 건너뛸 수 있고 설정 › 나에서 언제든 고쳐요.
@@ -29,6 +33,7 @@ PDF를 읽으면서 칠하고, 칠한 걸 나중에 가려 놓고 떠올려 보�
 ./test.sh             # 공유 패키지 단위 테스트
 ./scripts/check-ipad.sh   # iPad 앱 코드 컴파일 검사 (Xcode 없이)
 ./scripts/reset-data.sh   # 이 맥의 Engram 데이터를 휴지통으로 (처음 설치한 상태로, --dry-run 으로 미리 보기)
+./scripts/package-release.sh   # 배포용 압축 파일 (build/release/)
 ```
 
 `build/Engram.app`이 만들어지고 바로 실행돼요. Xcode나 Command Line Tools에 들어 있는 `swift`만 있으면 됩니다. Xcode에서 열고 싶으면 `Package.swift`를 열면 돼요.
@@ -36,6 +41,7 @@ PDF를 읽으면서 칠하고, 칠한 걸 나중에 가려 놓고 떠올려 보�
 - `test.sh`는 Command Line Tools만 있을 때도 Swift Testing이 돌도록 필요한 경로를 붙여 줘요.
 - `check-ipad.sh`는 iPad 앱 코드를 Mac Catalyst 대상으로 타입 검사해요. Xcode 없이도 UIKit, PencilKit 코드가 맞게 쓰였는지 볼 수 있어요.
 - 나이스 인증키를 앱에 넣어 빌드하려면 `ENGRAM_NEIS_KEY=발급받은키 ./build.sh`처럼 해요. 키는 저장소에 두지 않아요. 넣지 않으면 사용자가 설정에서 자기 키를 넣어요.
+- **릴리스 내기:** `Support/Info.plist`와 `iPad/project.yml` 버전을 올리고, 릴리스 노트를 `docs/releases/v<버전>.md`에 쓴 다음 `git tag -a v<버전> -m "Engram <버전>"`, `git push origin v<버전>` 하면 GitHub Actions(`release.yml`)가 테스트하고 맥 앱을 빌드해서 Release를 만들어요. 태그와 앱 버전이 다르면 멈춰요.
 - 푸시할 때마다 GitHub Actions(`.github/workflows/ci.yml`)가 macOS 러너에서 테스트, 맥 앱 빌드(경고도 실패로 침), iPad 앱 빌드(서명 없이)를 돌려요.
 
 ### iPad 앱
