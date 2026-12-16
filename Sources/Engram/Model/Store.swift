@@ -331,6 +331,11 @@ final class Store: ObservableObject {
         document(id)?.subjectKind
     }
 
+    /// 복습에 실제로 쓰는 과목: 설정에서 과목별 복습을 꺼 두면 늘 nil (기본 흐름)
+    func activeSubject(ofDoc id: UUID) -> StudySubject? {
+        StudySettings.shared.subjectStages ? subject(ofDoc: id) : nil
+    }
+
     func setSubject(_ subject: StudySubject?, forDoc id: UUID) {
         updateDocument(id) { $0.subject = subject?.rawValue }
     }

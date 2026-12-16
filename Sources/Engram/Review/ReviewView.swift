@@ -5,8 +5,8 @@ import SwiftUI
 final class ReviewUndoToken {}
 
 /// 인출 연습 화면.
-/// 과목을 정하지 않은 카드: 앞면 → 떠올리기 → 정답 → 평가 (지금까지와 같다).
-/// 과목을 정한 카드: 과목마다 효과가 확인된 단계를 거친다 (StudySubject.style, docs/SUBJECTS.md).
+/// 기본 흐름: 앞면 → 떠올리기 → 정답 → 평가. 과목을 정하지 않았거나 과목별 복습을 꺼 둔 카드(기본값).
+/// 과목별 복습을 켜고 과목을 정한 카드: 과목마다 효과가 확인된 단계를 거친다 (StudySubject.style, docs/SUBJECTS.md).
 struct ReviewView: View {
     let request: ReviewRequest?
     @EnvironmentObject var app: AppState
@@ -118,6 +118,7 @@ struct ReviewView: View {
         .onAppear(perform: build)
         .onDisappear { undoManager?.removeAllActions(withTarget: undoToken) }
         .onChange(of: settings.reviewOrder) { _, _ in reorderRemaining() }
+        .onChange(of: settings.subjectStages) { _, _ in reorderRemaining() }
         .sheet(item: $editing) { card in
             CardEditSheet(card: card)
                 .environmentObject(app)
@@ -157,7 +158,7 @@ struct ReviewView: View {
     // MARK: 카드 방식
 
     private func subject(_ card: Card) -> StudySubject? {
-        store.subject(ofDoc: card.docID)
+        store.activeSubject(ofDoc: card.docID)
     }
 
     /// 글자로 답을 써 볼 수 있는 카드인지 (그림 카드는 안 됨)
@@ -197,10 +198,10 @@ struct ReviewView: View {
         }
         let onlyPractice = !cards.isEmpty && cards.allSatisfy { store.isPractice($0.docID) }
         cram = request?.cram == true || onlyPractice
-        cards = ReviewQueue.build(cards, subject: { store.subject(ofDoc: $0) }, order: settings.reviewOrder,
+        cards = ReviewQueue.build(cards, subject: { store.activeSubject(ofDoc: $0) }, order: settings.reviewOrder,
                                   rank: ReviewQueue.documentRank(store))
         queue = cards.map(\.id)
-        plainInSession = cards.contains { store.subject(ofDoc: $0.docID) == nil }
+        plainInSession = cards.contains { store.activeSubject(ofDoc: $0.docID) == nil }
         reviewed = 0
         forgotten = 0
         totalThinking = 0
@@ -221,7 +222,7 @@ struct ReviewView: View {
     private func reorderRemaining() {
         guard let cur = current else { return }
         let rest = queue.filter { $0 != cur.id }.compactMap { store.card(id: $0) }
-        let ordered = ReviewQueue.build(rest, subject: { store.subject(ofDoc: $0) }, order: settings.reviewOrder,
+        let ordered = ReviewQueue.build(rest, subject: { store.activeSubject(ofDoc: $0) }, order: settings.reviewOrder,
                                         rank: ReviewQueue.documentRank(store))
         queue = [cur.id] + ordered.map(\.id)
     }
@@ -608,7 +609,7 @@ struct ReviewView: View {
         Menu {
             Toggle("써서 답하기", isOn: $settings.typeAnswers)
             if plainInSession {
-                Picker("과목 없는 카드 순서", selection: $settings.reviewOrder) {
+                Picker(settings.subjectStages ? "과목 없는 카드 순서" : "카드 순서", selection: $settings.reviewOrder) {
                     ForEach(ReviewOrder.allCases) { o in Text(o.label).tag(o) }
                 }
             }
@@ -1116,7 +1117,7 @@ struct ReviewView: View {
 
     @ViewBuilder
     private func introView(_ docID: UUID) -> some View {
-        let s = store.subject(ofDoc: docID) ?? .korean
+        let s = store.activeSubject(ofDoc: docID) ?? .korean
         let texts = s.openingPrompt(title: store.document(docID)?.title ?? "이 문서")
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {

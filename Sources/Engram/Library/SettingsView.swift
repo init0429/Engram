@@ -103,7 +103,7 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
             } header: {
-                Text("과목을 정하지 않은 문서")
+                Text(study.subjectStages ? "과목을 정하지 않은 문서" : "카드 순서")
             } footer: {
                 Text(study.reviewOrder == .document
                      ? "문서마다 첫 페이지부터, 페이지 안에서는 위에서 아래로 카드를 내요. 문서는 사이드바 순서를 따라요."
@@ -134,8 +134,12 @@ struct SettingsView: View {
     private var subjectsTab: some View {
         Form {
             Section {
-                Text("문서마다 과목을 정하면 그 과목에서 효과가 확인된 방법으로 복습해요. 사이드바에서 문서를 오른쪽 클릭하거나, 문서의 정리 패널, 폴더 고치기에서 정할 수 있어요. 과목을 안 정한 문서는 지금까지처럼 떠올리기 → 정답 → 평가로 풀어요.")
-                    .font(.callout)
+                Toggle("과목별 복습 단계 쓰기", isOn: $study.subjectStages)
+            } footer: {
+                Text(study.subjectStages
+                     ? "과목을 정한 문서는 아래 단계로 풀어요. 사이드바에서 문서를 오른쪽 클릭하거나, 문서의 정리 패널, 폴더 고치기에서 과목을 정해요. 과목을 안 정한 문서는 기본 흐름(떠올리기 → 정답 → 평가)으로 풀어요."
+                     : "꺼 두면 모든 문서를 기본 흐름(떠올리기 → 정답 → 평가)으로 풀어요. 켜면 문서마다 과목을 정해서, 그 과목에서 효과가 확인된 방법으로 복습할 수 있어요. 예전에 정해 둔 과목은 켜면 그대로 돌아와요.")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -169,6 +173,7 @@ struct SettingsView: View {
                     Label(s.label, systemImage: s.symbol)
                         .foregroundStyle(s.color)
                 }
+                .opacity(study.subjectStages ? 1 : 0.5)
             }
         }
         .formStyle(.grouped)

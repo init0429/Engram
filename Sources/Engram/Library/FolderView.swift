@@ -128,7 +128,7 @@ struct FolderView: View {
                 HStack(spacing: 10) {
                     Text("문서 \(docs)개, 카드 \(cards)장")
                         .foregroundStyle(.secondary)
-                    if let s = folder.subject.flatMap(StudySubject.init(rawValue:)) {
+                    if let s = folder.activeSubject {
                         Label(s.label, systemImage: s.symbol)
                             .font(.callout.weight(.semibold))
                             .foregroundStyle(s.color)
@@ -240,6 +240,7 @@ struct FolderView: View {
 
 struct FolderEditorSheet: View {
     @EnvironmentObject var app: AppState
+    @ObservedObject private var study = StudySettings.shared
     @Environment(\.dismiss) private var dismiss
     @State private var draft: FolderDraft
 
@@ -273,19 +274,21 @@ struct FolderEditorSheet: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Picker("과목", selection: $draft.subject) {
-                    Text("정하지 않음 (기본 복습)").tag(StudySubject?.none)
-                    Divider()
-                    ForEach(StudySubject.allCases) { s in
-                        Label(s.label, systemImage: s.symbol).tag(StudySubject?.some(s))
+            if study.subjectStages {
+                VStack(alignment: .leading, spacing: 6) {
+                    Picker("과목", selection: $draft.subject) {
+                        Text("정하지 않음 (기본 복습)").tag(StudySubject?.none)
+                        Divider()
+                        ForEach(StudySubject.allCases) { s in
+                            Label(s.label, systemImage: s.symbol).tag(StudySubject?.some(s))
+                        }
                     }
+                    Text(draft.subject.map { "\($0.label) 복습: " + $0.steps.joined(separator: " → ") }
+                         ?? "과목을 정하면 이 폴더 문서들이 그 과목에 맞는 복습 단계로 풀려요. 문서마다 따로 바꿀 수도 있어요.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(draft.subject.map { "\($0.label) 복습: " + $0.steps.joined(separator: " → ") }
-                     ?? "과목을 정하면 이 폴더 문서들이 그 과목에 맞는 복습 단계로 풀려요. 문서마다 따로 바꿀 수도 있어요.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
 
             VStack(alignment: .leading, spacing: 8) {

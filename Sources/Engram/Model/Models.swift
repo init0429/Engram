@@ -24,6 +24,16 @@ extension Card {
 
 extension DocumentRecord {
     var importKind: ImportKind { source.flatMap { ImportKind(rawValue: $0.kind) } ?? .pdf }
+
+    /// 화면에 보일 과목: 과목별 복습을 꺼 두면 nil
+    var activeSubject: StudySubject? { StudySettings.shared.subjectStages ? subjectKind : nil }
+}
+
+extension Folder {
+    /// 화면에 보일 폴더 과목: 과목별 복습을 꺼 두면 nil
+    var activeSubject: StudySubject? {
+        StudySettings.shared.subjectStages ? subject.flatMap(StudySubject.init(rawValue:)) : nil
+    }
 }
 
 extension Theme {

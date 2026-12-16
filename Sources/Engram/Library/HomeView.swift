@@ -206,7 +206,7 @@ struct HomeView: View {
                   text: "모르겠음(4)으로 칠한 곳은 정리 패널에서 '설명해 보기'를 눌러 내 말로 설명하는 카드를 만들어요.",
                   source: "Bisra 외, 2018"),
         Principle(symbol: "graduationcap", title: "과목에 맞게 복습",
-                  text: "문서에 과목을 정하면 수학은 직접 풀고, 국어는 글 순서대로, 외국어는 써 보면서 복습해요. 수학·과학·의학은 다른 단원과 섞어서 나와요.",
+                  text: "설정에서 과목별 복습을 켜고 문서에 과목을 정하면 수학은 직접 풀고, 국어는 글 순서대로, 외국어는 써 보면서 복습해요. 처음엔 꺼져 있어요.",
                   source: "Rohrer 외, 2019 · Brunmair & Richter, 2019"),
         Principle(symbol: "cup.and.saucer", title: "정해 두고 쉬기",
                   text: "집중 타이머가 끝나면 집중한 시간의 4분의 1쯤 쉬어요. 내키는 대로 쉴 때보다 덜 지쳐요.",
@@ -282,6 +282,7 @@ struct DocTile: View {
     let doc: DocumentRecord
     let due: Int
     let cards: Int
+    @ObservedObject private var study = StudySettings.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -289,7 +290,7 @@ struct DocTile: View {
                 Image(systemName: doc.importKind.symbol)
                     .font(.title2)
                     .foregroundStyle(Color.accentColor)
-                if let s = doc.subjectKind {
+                if let s = doc.activeSubject {
                     Label(s.label, systemImage: s.symbol)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(s.color)

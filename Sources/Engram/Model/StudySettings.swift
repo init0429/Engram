@@ -37,6 +37,9 @@ final class StudySettings: ObservableObject {
     @Published var reviewOrder: ReviewOrder { didSet { defaults.set(reviewOrder.rawValue, forKey: "study.reviewOrder") } }
     /// 외국어 질문 카드를 뒤집어서 (뜻 보고 낱말 떠올리기)
     @Published var languageReverse: Bool { didSet { defaults.set(languageReverse, forKey: "study.languageReverse") } }
+    /// 과목별 복습 단계 (수학·과학·국어·외국어·사회·컴퓨터 공학·의학). 기본은 꺼 둔다.
+    /// 끄면 모든 문서가 과목 없는 기본 흐름(떠올리기 → 정답 → 평가)으로 풀린다. 정해 둔 과목은 지우지 않는다.
+    @Published var subjectStages: Bool { didSet { defaults.set(subjectStages, forKey: "study.subjectStages") } }
 
     // MARK: 공부 계획 (언제, 어디서)
 
@@ -83,6 +86,7 @@ final class StudySettings: ObservableObject {
         _coaching = Published(initialValue: d.object(forKey: "study.coaching") as? Bool ?? true)
         _reviewOrder = Published(initialValue: ReviewOrder(rawValue: d.string(forKey: "study.reviewOrder") ?? "") ?? .shuffled)
         _languageReverse = Published(initialValue: d.bool(forKey: "study.languageReverse"))
+        _subjectStages = Published(initialValue: d.bool(forKey: "study.subjectStages"))
 
         _reminderOn = Published(initialValue: d.bool(forKey: "plan.reminder"))
         _reminderMinutes = Published(initialValue: d.object(forKey: "plan.minutes") as? Int ?? 21 * 60)

@@ -28,6 +28,7 @@ struct ReaderView: View {
     @ObservedObject var controller: ReaderController
     @EnvironmentObject var app: AppState
     @EnvironmentObject var store: Store
+    @ObservedObject private var study = StudySettings.shared
     @AppStorage("showInspector") private var showInspector = true
     @AppStorage("showThumbnails") private var showThumbs = true
     @AppStorage("leftPanel") private var leftPanel = "pages"
@@ -323,11 +324,13 @@ struct ReaderView: View {
             .help("지금 페이지 뒤에 필기용 페이지 추가")
 
             Menu {
-                SubjectPicker(subject: Binding(
-                    get: { store.subject(ofDoc: controller.docID) },
-                    set: { store.setSubject($0, forDoc: controller.docID) }
-                ))
-                Divider()
+                if study.subjectStages {
+                    SubjectPicker(subject: Binding(
+                        get: { store.subject(ofDoc: controller.docID) },
+                        set: { store.setSubject($0, forDoc: controller.docID) }
+                    ))
+                    Divider()
+                }
                 Toggle("야간 모드", isOn: $controller.nightMode)
                 Toggle("두 쪽씩 보기", isOn: $controller.twoUp)
                 Divider()

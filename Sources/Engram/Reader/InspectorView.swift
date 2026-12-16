@@ -42,7 +42,7 @@ struct InspectorView: View {
                     .foregroundStyle(.secondary)
                     .help("이 페이지에 실제로 머문 시간")
             }
-            subjectMenu
+            if settings.subjectStages { subjectMenu }
             if docDue > 0 {
                 Button {
                     app.startReview(docID: controller.docID)

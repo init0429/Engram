@@ -90,6 +90,7 @@ struct ContentView: View {
 struct Sidebar: View {
     @EnvironmentObject var app: AppState
     @EnvironmentObject var store: Store
+    @ObservedObject private var study = StudySettings.shared
     /// 접어 둔 폴더 (쉼표로 이은 UUID)
     @AppStorage("collapsedFolders") private var collapsedRaw = ""
 
@@ -217,7 +218,9 @@ struct Sidebar: View {
                         Button("폴더에서 빼기") { store.moveDocument(doc.id, to: nil) }
                     }
                 }
-                SubjectPicker(subject: subjectBinding(doc.id))
+                if study.subjectStages {
+                    SubjectPicker(subject: subjectBinding(doc.id))
+                }
                 Divider()
                 Button("학습 노트 내보내기…") { app.exportNotes(docID: doc.id) }
                 Button("카드 내보내기 (Anki)…") { app.exportCards(docID: doc.id) }
@@ -269,6 +272,7 @@ struct Sidebar: View {
 struct DocRow: View {
     let doc: DocumentRecord
     let due: Int
+    @ObservedObject private var study = StudySettings.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -279,7 +283,7 @@ struct DocRow: View {
                     .frame(width: 14)
                     .help(doc.importKind.label)
                 Text(doc.title).lineLimit(1)
-                if let s = doc.subjectKind {
+                if let s = doc.activeSubject {
                     Image(systemName: s.symbol)
                         .font(.caption2)
                         .foregroundStyle(s.color)
