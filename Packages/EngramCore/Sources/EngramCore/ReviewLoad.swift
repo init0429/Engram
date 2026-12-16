@@ -154,3 +154,42 @@ extension DueCards {
         return learning + Array(Comeback.prioritized(review, now: now).prefix(max(0, share)))
     }
 }
+
+/// 시험에 맞춘 일정: 시험이 있는 폴더의 카드는 시험 1~3일 전에 한 번은 꼭 다시 본다.
+///
+/// 가장 좋은 복습 간격은 시험까지 남은 기간에 따라 달라서(Cepeda 외 2008), 다음 복습이 시험을 넘어가면
+/// 시험 직전으로 당긴다. 시험 전 복습 날은 카드마다 1~3일 전 중 하루로 정해 두어 전날에 몰리지 않게 한다.
+/// 시험 전 복습을 마쳤거나 시험이 지나면 평소 FSRS 일정으로 돌아간다.
+public enum ExamSchedule {
+    /// 시험 전 복습을 나눠 놓는 날 수 (시험 1~3일 전)
+    public static let windowDays = 3
+
+    /// 이 카드의 시험 전 복습 날 (그날 0시)
+    public static func target(card: UUID, exam: Date, calendar: Calendar = .current) -> Date {
+        var rng = SeededGenerator(card: card, reps: 0)
+        let lead = 1 + Int(rng.next() % UInt64(windowDays))
+        let examDay = calendar.startOfDay(for: exam)
+        return calendar.date(byAdding: .day, value: -lead, to: examDay) ?? examDay
+    }
+
+    /// 다음 복습 간격(일)을 시험에 맞춘다: 시험 전 복습 날을 넘기면 그날로 당긴다.
+    /// 이미 시험 전 복습 날에 들어왔거나 시험이 지났으면 그대로.
+    public static func capInterval(days: Int, card: UUID, now: Date, exam: Date?,
+                                   calendar: Calendar = .current) -> Int {
+        guard let exam, now < calendar.startOfDay(for: exam) else { return days }
+        let today = calendar.startOfDay(for: now)
+        let t = target(card: card, exam: exam, calendar: calendar)
+        guard today < t else { return days }
+        let until = calendar.dateComponents([.day], from: today, to: t).day ?? days
+        return max(1, min(days, until))
+    }
+
+    /// 복습할 때가 됐는지 볼 기한: 시험 전 복습 날을 넘겨 잡힌 카드는 그날로 당긴다
+    /// (그날 이후에 이미 봤으면 그대로).
+    public static func effectiveDue(_ card: Card, exam: Date?, now: Date, calendar: Calendar = .current) -> Date {
+        guard let exam, card.srs.phase != .new, now < calendar.startOfDay(for: exam) else { return card.srs.due }
+        let t = target(card: card.id, exam: exam, calendar: calendar)
+        if let last = card.srs.lastReview, last >= t { return card.srs.due }
+        return min(card.srs.due, t)
+    }
+}

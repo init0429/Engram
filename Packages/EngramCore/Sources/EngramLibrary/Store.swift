@@ -456,11 +456,30 @@ public final class Store: ObservableObject {
     /// 범위를 정하지 않으면 연습 문서 카드는 빠지고, 복귀 모드면 오늘 몫만 (잊었을 것 같은 카드부터) 낸다.
     public func dueCards(now: Date = Date(), docIDs: Set<UUID>?) -> [Card] {
         let due = DueCards.select(from: cards, now: now, docIDs: docIDs, practiceIDs: practiceIDs,
-                                  newSlotsLeft: newSlotsLeft)
+                                  newSlotsLeft: newSlotsLeft, exam: examLookup(now: now))
         if docIDs == nil, let share = comebackShare(due: due, now: now) {
             return DueCards.comebackSelection(due, share: share, now: now)
         }
         return due
+    }
+
+    // MARK: 시험
+
+    /// 문서가 든 폴더의 시험 날 (없거나 지났으면 nil)
+    public func examDate(ofDoc docID: UUID, now: Date = Date()) -> Date? {
+        guard let folderID = document(docID)?.folderID, let exam = folder(folderID)?.examDate,
+              now < Calendar.current.startOfDay(for: exam) else { return nil }
+        return exam
+    }
+
+    /// 다가오는 시험이 있는 폴더의 문서 → 시험 날 (없으면 nil 이라 아무것도 당기지 않는다)
+    private func examLookup(now: Date) -> ((UUID) -> Date?)? {
+        var byDoc: [UUID: Date] = [:]
+        for folder in folders {
+            guard let exam = folder.examDate, now < Calendar.current.startOfDay(for: exam) else { continue }
+            for doc in documents where doc.folderID == folder.id { byDoc[doc.id] = exam }
+        }
+        return byDoc.isEmpty ? nil : { byDoc[$0] }
     }
 
     // MARK: 복귀 모드

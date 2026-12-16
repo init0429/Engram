@@ -60,11 +60,18 @@ public enum Scheduler {
 
     /// 카드를 평가한 다음 일정. 간격 흔들기는 카드 ID·복습 횟수로 정해져서 미리 보기와 실제가 같다.
     /// balancer 를 주면 흔들기 범위 안에서 복습이 적은 날(쉬는 요일이 아닌 날)을 고른다.
+    /// exam(이 카드 폴더의 시험 날)을 주면 다음 복습이 시험을 넘어가지 않게 시험 1~3일 전으로 당긴다.
     public static func schedule(_ card: Card, _ rating: Rating, now: Date, retention: Double,
-                                balancer: LoadBalancer? = nil) -> SRSState {
+                                balancer: LoadBalancer? = nil, exam: Date? = nil) -> SRSState {
         var rng = SeededGenerator(card: card.id, reps: card.srs.reps)
         let pick = balancer.map { b in { (range: ClosedRange<Int>, u: Double) -> Int in b.pick(range, from: now, u: u) } }
-        return fsrs(retention: retention).review(card.srs, rating, now: now, using: &rng, pickDays: pick)
+        var next = fsrs(retention: retention).review(card.srs, rating, now: now, using: &rng, pickDays: pick)
+        if next.phase == .review, exam != nil {
+            let days = Int((next.due.timeIntervalSince(now) / day).rounded())
+            let capped = ExamSchedule.capInterval(days: days, card: card.id, now: now, exam: exam)
+            if capped < days { next.due = now.addingTimeInterval(Double(capped) * day) }
+        }
+        return next
     }
 
     /// 카드 없이 상태만으로 (간격 흔들기는 무작위)

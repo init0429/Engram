@@ -4,10 +4,14 @@ import Foundation
 public enum DueCards {
     /// 보류 제외, 기한이 된 카드만. 새 카드는 하루 한도(newSlotsLeft)까지만, 먼저 만든 것부터.
     /// 범위(docIDs)를 정하지 않으면 연습 문서 카드는 빠진다. 연습 문서의 새 카드는 한도에 세지 않는다.
+    /// exam 을 주면 시험이 있는 폴더의 카드는 시험 1~3일 전에 한 번은 나오게 당긴다 (ExamSchedule).
     public static func select(from cards: [Card], now: Date, docIDs: Set<UUID>?,
-                              practiceIDs: Set<UUID>, newSlotsLeft: Int?) -> [Card] {
+                              practiceIDs: Set<UUID>, newSlotsLeft: Int?,
+                              exam: ((UUID) -> Date?)? = nil) -> [Card] {
         let due = cards.filter { c in
-            guard !c.isSuspended, c.srs.due <= now else { return false }
+            guard !c.isSuspended else { return false }
+            let dueDate = exam.map { ExamSchedule.effectiveDue(c, exam: $0(c.docID), now: now) } ?? c.srs.due
+            guard dueDate <= now else { return false }
             if let docIDs { return docIDs.contains(c.docID) }
             return !practiceIDs.contains(c.docID)
         }

@@ -193,7 +193,7 @@ struct FolderView: View {
                 }
             }
             if let predicted, days > 0 {
-                Text("지금부터 복습을 안 하면 시험날 기억하고 있을 확률은 약 \(Int((predicted * 100).rounded()))%예요. 일정대로 풀면 \(Int((settings.retention * 100).rounded()))% 가까이 유지돼요.")
+                Text("지금부터 복습을 안 하면 시험날 기억하고 있을 확률은 약 \(Int((predicted * 100).rounded()))%예요. 일정대로 풀면 \(Int((settings.retention * 100).rounded()))% 가까이 유지돼요. 다음 복습이 시험 뒤로 잡힌 카드도 시험 1~3일 전에 한 번씩 다시 보여 줘요.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

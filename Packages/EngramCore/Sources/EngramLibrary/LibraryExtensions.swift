@@ -10,7 +10,8 @@ extension Scheduler {
             ? LoadBalancer(cards: Store.shared.realCards, excluding: card.id,
                            restWeekdays: settings.restDays, now: now)
             : nil
-        return schedule(card, rating, now: now, retention: settings.retention, balancer: balancer)
+        return schedule(card, rating, now: now, retention: settings.retention, balancer: balancer,
+                        exam: Store.shared.examDate(ofDoc: card.docID, now: now))
     }
 }
 
