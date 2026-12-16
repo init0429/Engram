@@ -267,6 +267,12 @@ final class AppState: ObservableObject {
 
     func existingController(_ id: UUID) -> ReaderController? { controllers[id] }
 
+    /// 지금 화면에 열린 문서의 리더 (메뉴 막대의 '문서' 메뉴가 쓴다)
+    var activeReader: ReaderController? {
+        if case .document(let id) = selection { return controllers[id] }
+        return nil
+    }
+
     private func touch(_ id: UUID) {
         recent.removeAll { $0 == id }
         recent.insert(id, at: 0)

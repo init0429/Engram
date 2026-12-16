@@ -257,18 +257,14 @@ struct ReaderView: View {
         return line.isEmpty ? "(글자 없음)" : String(line.prefix(60))
     }
 
+    // 툴바에는 자주 쓰는 네 가지만 둔다: 도구, 형광펜 색, 가리기, 정리 패널.
+    // 나머지(책갈피, 집중 타이머, 필기 페이지, 보기 방식, 내보내기)는 '더 보기' 메뉴와 메뉴 막대의 '문서' 메뉴에 있다.
+    // 단축키(V H P E O Q, 1~4, R, ⌘D, ⌥⌘I)는 그대로다.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            Button { showThumbs.toggle() } label: {
-                Label("페이지", systemImage: "sidebar.squares.left")
-            }
-            .help("페이지 미리보기")
-        }
         ToolbarItem(placement: .principal) {
             HStack(spacing: 10) {
-                ToolPicker(controller: controller)
-                Divider().frame(height: 18)
+                ToolMenu(controller: controller)
                 if controller.tool == .pen {
                     PenPalette()
                 } else {
@@ -277,6 +273,11 @@ struct ReaderView: View {
             }
         }
         ToolbarItemGroup(placement: .primaryAction) {
+            // 집중 타이머는 돌아갈 때만 남은 시간을 보여 준다 (시작은 더 보기 메뉴)
+            RunningTimerView(clock: controller.clock,
+                             stop: { controller.stopFocus() },
+                             stopBreak: { controller.stopBreak() })
+
             Toggle(isOn: $controller.recallMode) {
                 Label("가리기", systemImage: controller.recallMode ? "eye.slash.fill" : "eye.slash")
             }
@@ -293,20 +294,27 @@ struct ReaderView: View {
                 .help("확인한 곳을 모두 다시 가리기 (⇧R)")
             }
 
-            Button {
-                controller.toggleBookmark()
-            } label: {
-                Label("책갈피", systemImage: controller.isBookmarked ? "bookmark.fill" : "bookmark")
+            Button { showInspector.toggle() } label: {
+                Label("정리", systemImage: "sidebar.right")
             }
-            .keyboardShortcut("d", modifiers: .command)
-            .help(controller.isBookmarked ? "책갈피 지우기 (⌘D)" : "이 페이지 책갈피 (⌘D)")
+            .keyboardShortcut("i", modifiers: [.command, .option])
+            .help("정리 패널 (⌥⌘I)")
 
-            FocusTimerView(clock: controller.clock,
-                           start: { controller.startFocus(minutes: $0) },
-                           stop: { controller.stopFocus() },
-                           stopBreak: { controller.stopBreak() })
+            moreMenu
+        }
+    }
 
-            Menu {
+    private var moreMenu: some View {
+        Menu {
+            Button(controller.isBookmarked ? "이 페이지 책갈피 지우기" : "이 페이지 책갈피") {
+                controller.toggleBookmark()
+            }
+            Menu("집중 타이머") {
+                ForEach([15, 25, 50], id: \.self) { m in
+                    Button("\(m)분 집중") { controller.startFocus(minutes: m) }
+                }
+            }
+            Menu("필기 페이지 넣기") {
                 ForEach(NotePaper.Style.allCases) { style in
                     Button {
                         controller.insertNotePage(style)
@@ -319,49 +327,39 @@ struct ReaderView: View {
                     controller.deleteCurrentNotePage()
                 }
                 .disabled(!controller.isNotePage(controller.currentPage))
-            } label: {
-                Label("필기 페이지", systemImage: "doc.badge.plus")
             }
-            .help("지금 페이지 뒤에 필기용 페이지 추가")
-
-            Menu {
-                if study.subjectStages {
-                    SubjectPicker(subject: Binding(
-                        get: { store.subject(ofDoc: controller.docID) },
-                        set: { store.setSubject($0, forDoc: controller.docID) }
-                    ))
-                    Divider()
-                }
-                Toggle("야간 모드", isOn: $controller.nightMode)
-                Toggle("두 쪽씩 보기", isOn: $controller.twoUp)
+            Divider()
+            Toggle("페이지 미리보기", isOn: $showThumbs)
+            Toggle("야간 모드", isOn: $controller.nightMode)
+            Toggle("두 쪽씩 보기", isOn: $controller.twoUp)
+            if study.subjectStages {
+                SubjectPicker(subject: Binding(
+                    get: { store.subject(ofDoc: controller.docID) },
+                    set: { store.setSubject($0, forDoc: controller.docID) }
+                ))
+            }
+            if controller.pageWithoutText {
                 Divider()
-                if controller.pageWithoutText {
-                    Button("글자 인식하기 (스캔본)") { app.recognizeText(controller) }
+                Button("글자 인식하기 (스캔본)") { app.recognizeText(controller) }
+            }
+            Divider()
+            Button("학습 노트 내보내기 (Markdown)…") { app.exportNotes(docID: controller.docID) }
+            Button("이 문서 카드 내보내기 (Anki CSV)…") { app.exportCards(docID: controller.docID) }
+            if let record = Store.shared.document(controller.docID) {
+                Button("필기 포함 PDF로 저장…") { app.exportAnnotatedPDF(record) }
+                if record.isImported {
                     Divider()
+                    Button("원본 파일 보기") { app.revealSource(record) }
+                    Button("원본에서 다시 가져오기…") { app.reimport(record) }
                 }
-                Button("학습 노트 내보내기 (Markdown)…") { app.exportNotes(docID: controller.docID) }
-                Button("이 문서 카드 내보내기 (Anki CSV)…") { app.exportCards(docID: controller.docID) }
-                if let record = Store.shared.document(controller.docID) {
-                    Button("필기 포함 PDF로 저장…") { app.exportAnnotatedPDF(record) }
-                    if record.isImported {
-                        Divider()
-                        Button("원본 파일 보기") { app.revealSource(record) }
-                        Button("원본에서 다시 가져오기…") { app.reimport(record) }
-                    }
-                }
-            } label: {
-                Label("더 보기", systemImage: "ellipsis.circle")
             }
-            .help("보기 방식, 내보내기")
-
-            Button { showInspector.toggle() } label: {
-                Label("정리", systemImage: "sidebar.right")
-            }
-            .keyboardShortcut("i", modifiers: [.command, .option])
-            .help("정리 패널 (⌥⌘I)")
+        } label: {
+            Label("더 보기", systemImage: "ellipsis.circle")
         }
+        .help("책갈피, 집중 타이머, 필기 페이지, 보기 방식, 내보내기")
     }
 }
+
 
 struct SourceChangedBanner: View {
     /// Keynote·Pages·Numbers 원본: 다시 가져오지 않고 PDF 로 내보내라고 안내한다
@@ -394,32 +392,25 @@ struct SourceChangedBanner: View {
 
 // MARK: - 도구 선택
 
-struct ToolPicker: View {
+/// 도구 고르기: 지금 도구만 보이고, 누르면 여섯 가지가 단축키와 함께 나온다
+struct ToolMenu: View {
     @ObservedObject var controller: ReaderController
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(Tool.allCases) { t in
-                let selected = controller.tool == t
-                Button {
-                    controller.tool = t
-                } label: {
-                    Image(systemName: t.symbol)
-                        .font(.system(size: 13, weight: .medium))
-                        .frame(width: 30, height: 24)
-                        .foregroundStyle(selected ? Color.white : Color.primary)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6)
-                                .fill(selected ? Color.accentColor : Color.clear)
-                        )
-                        .contentShape(Rectangle())
+        Menu {
+            Picker("도구", selection: $controller.tool) {
+                ForEach(Tool.allCases) { t in
+                    Label("\(t.label)   \(t.key)", systemImage: t.symbol).tag(t)
                 }
-                .buttonStyle(.plain)
-                .help("\(t.label) (\(t.key))\n\(t.help)")
             }
+            .pickerStyle(.inline)
+        } label: {
+            Label(controller.tool.label, systemImage: controller.tool.symbol)
+                .labelStyle(.titleAndIcon)
         }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("도구: \(controller.tool.label) (\(controller.tool.key))\n\(controller.tool.help)")
     }
 }
 
@@ -432,9 +423,7 @@ struct MarkPicker: View {
                 let selected = controller.mark == m
                 Button {
                     controller.mark = m
-                    if controller.tool == .select || controller.tool == .eraser {
-                        controller.tool = .highlight
-                    }
+                    controller.tool = .highlight
                 } label: {
                     Circle()
                         .fill(m.color)
@@ -647,9 +636,9 @@ struct StatusPill: View {
 
 // MARK: - 집중 타이머
 
-struct FocusTimerView: View {
+/// 집중 타이머가 돌거나 쉬는 중일 때만 남은 시간을 보여 준다. 누르면 멈춘다.
+struct RunningTimerView: View {
     @ObservedObject var clock: ReadingClock
-    let start: (Int) -> Void
     let stop: () -> Void
     let stopBreak: () -> Void
 
@@ -661,7 +650,7 @@ struct FocusTimerView: View {
                     .monospacedDigit()
                     .labelStyle(.titleAndIcon)
             }
-            .help("누르면 멈춰요")
+            .help("집중 중이에요. 누르면 멈춰요")
         } else if let end = clock.breakEnd {
             let remain = max(0, Int(end.timeIntervalSince(clock.now)))
             Button { stopBreak() } label: {
@@ -670,15 +659,6 @@ struct FocusTimerView: View {
                     .labelStyle(.titleAndIcon)
             }
             .help("화면에서 눈을 떼고 쉬어 보세요. 누르면 쉬는 시간을 끝내요")
-        } else {
-            Menu {
-                ForEach([15, 25, 50], id: \.self) { m in
-                    Button("\(m)분 집중") { start(m) }
-                }
-            } label: {
-                Label("집중", systemImage: "timer")
-            }
-            .help("집중 타이머. 끝나면 방금 만든 카드로 퀴즈를 내요")
         }
     }
 }

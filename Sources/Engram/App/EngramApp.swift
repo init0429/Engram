@@ -69,10 +69,40 @@ struct EngramApp: App {
                 Text("R 가리기 모드, Esc 선택 도구")
                 Text("복습: Space 정답, 1~4 평가, ⌘Z 평가 되돌리기")
             }
+            ReaderCommands(app: app)
         }
 
         Settings {
             SettingsView()
+        }
+    }
+}
+
+/// 메뉴 막대의 '문서' 메뉴: 리더 툴바에서 '더 보기'로 옮긴 것들을 단축키와 함께 둔다
+struct ReaderCommands: Commands {
+    @ObservedObject var app: AppState
+    @AppStorage("showThumbnails") private var showThumbs = true
+    @AppStorage("showInspector") private var showInspector = true
+
+    var body: some Commands {
+        CommandMenu("문서") {
+            // 리더는 누르는 순간에 찾는다 (문서를 막 열었을 때는 아직 만들어지는 중일 수 있다)
+            let documentOpen: Bool = {
+                if case .document = app.selection { return true }
+                return false
+            }()
+            Button("이 페이지 책갈피") { app.activeReader?.toggleBookmark() }
+                .keyboardShortcut("d", modifiers: .command)
+                .disabled(!documentOpen)
+            Menu("집중 타이머") {
+                ForEach([15, 25, 50], id: \.self) { m in
+                    Button("\(m)분 집중") { app.activeReader?.startFocus(minutes: m) }
+                }
+            }
+            .disabled(!documentOpen)
+            Divider()
+            Toggle("페이지 미리보기", isOn: $showThumbs)
+            Toggle("정리 패널", isOn: $showInspector)
         }
     }
 }
