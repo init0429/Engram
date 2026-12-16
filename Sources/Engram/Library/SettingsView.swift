@@ -477,6 +477,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            UpdateSection(updates: UpdateCenter.shared)
             Section {
                 HStack {
                     Text("튜토리얼")
@@ -486,6 +487,33 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// 설정 > 데이터: 새 버전 알림
+struct UpdateSection: View {
+    @ObservedObject var updates: UpdateCenter
+
+    var body: some View {
+        Section {
+            Toggle("새 버전이 나오면 알려 주기", isOn: $updates.autoCheck)
+                .disabled(!updates.isConfigured)
+            HStack {
+                Text("지금 버전 \(updates.currentVersion ?? "-")")
+                if let last = updates.lastCheck {
+                    Text("· 마지막 확인 \(last.formatted(.relative(presentation: .named)))")
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if updates.checking { ProgressView().controlSize(.small) }
+                Button("지금 확인") { updates.checkNow() }
+                    .disabled(updates.checking || !updates.isConfigured)
+            }
+        } header: {
+            Text("새 버전")
+        } footer: {
+            Text("하루에 한 번 GitHub에서 가장 새 버전 번호를 확인해요. 보내는 것은 앱 버전뿐이에요. 새 버전이 있으면 알려 주고, 받는 것은 직접 해요.")
+        }
     }
 }
 

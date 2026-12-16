@@ -14,6 +14,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppState.shared.dropStaleReaders(note.userInfo?["ids"] as? [UUID] ?? [])
         }
         CloudSync.shared.start()
+        // 새 버전 알림: 켜자마자 부르지 않고 조금 뒤에, 하루에 한 번만 확인한다
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(5))
+            UpdateCenter.shared.checkOnLaunch()
+        }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -50,6 +55,9 @@ struct EngramApp: App {
         }
         .defaultSize(width: 1360, height: 860)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("업데이트 확인…") { UpdateCenter.shared.checkNow() }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("파일 열기…") { AppState.shared.presentOpenPanel() }
                     .keyboardShortcut("o")

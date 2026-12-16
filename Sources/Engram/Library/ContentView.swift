@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @EnvironmentObject var app: AppState
     @EnvironmentObject var store: Store
+    @ObservedObject private var updates = UpdateCenter.shared
     @State private var showWelcome = false
     @State private var showSurvey = false
 
@@ -21,6 +22,15 @@ struct ContentView: View {
             app.open(urls: files)
             return true
         }
+        .overlay(alignment: .bottomTrailing) {
+            // 새 버전 알림: 복습하거나 문서를 읽는 중에는 가리지 않는다 (홈·폴더·카드로 돌아오면 보인다)
+            if let release = updates.available, showsUpdateBanner {
+                UpdateBanner(release: release, updates: updates)
+                    .padding(18)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: updates.available)
         .overlay {
             if let status = app.importStatus {
                 ImportingOverlay(message: status, onCancel: app.importCancel)
@@ -67,6 +77,13 @@ struct ContentView: View {
         .onChange(of: app.selection) { old, new in
             if new == .review, old != .review { app.saveAll() }
             if old == .review, new != .review { app.review = nil }
+        }
+    }
+
+    private var showsUpdateBanner: Bool {
+        switch app.selection {
+        case .review, .document: return false
+        default: return true
         }
     }
 

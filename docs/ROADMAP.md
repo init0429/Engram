@@ -281,7 +281,8 @@
 - **접근성:** VoiceOver 이름, iPad·iPhone Dynamic Type, 형광펜 색을 색 말고 모양으로도 구분해요.
 
 ### 4. GitHub Release와 자동 업데이트
-- **맥:**
+- **지금(v0.9부터):** 태그를 올리면 GitHub Actions가 테스트하고 맥 앱 zip으로 Release를 만들어요. 앱은 하루에 한 번 GitHub Releases의 최신 버전 번호를 보고, 새 버전이 있으면 홈 화면에 알림을 띄워 릴리스 페이지로 보내요. 설치는 사용자가 해요.
+- **맥 (자동 설치):**
   - Sparkle 2를 SwiftPM으로 넣어요. 업데이트 목록(appcast)은 GitHub Pages에, 앱 파일은 Release에 둬요 ([Sparkle 문서](https://sparkle-project.org/documentation/), [배포 방법](https://sparkle-project.org/documentation/publishing/)).
   - 태그를 올리면 GitHub Actions가 빌드, 서명, appcast 갱신까지 해요.
   - 업데이트 서명용 EdDSA 키는 Apple 계정 없이 만들 수 있어요.
