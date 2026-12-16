@@ -125,7 +125,64 @@ Biwer 외(2023)는 대학생 87명이 실제 공부하는 날을 비교했어요
 - **실험실과 실제는 달라요:** 효과 크기는 대부분 통제된 실험에서 나왔어요. 실제 공부에서는 더 작을 수 있어요.
 - **연속 기록, 알림, 목표 같은 동기 장치는** 학습 자체보다 꾸준함을 돕는 장치예요. 숫자를 채우는 게 목적이 되지 않게, 연속 기록은 떠올리기(복습, 가리기 확인, 덮고 쓰기)를 한 날만 세요. 다시 읽기만 한 날은 세지 않아요.
 
+## 1.0을 위한 추가 조사
+
+2026년 12월에 [ROADMAP.md](ROADMAP.md)를 짜면서 더 조사했어요. 이전처럼 메타분석과 리뷰를 먼저 봤지만, 이번에는 초록과 요약 자료로 확인한 게 많아요. 원문 숫자를 대조하지 못한 건 "원문 확인 필요"로 적었어요.
+
+| 주제 | 근거 | 확인한 내용 | 로드맵에서 |
+|---|---|---|---|
+| 교실에서 보는 퀴즈 | Yang 외 2021 메타분석 | 연구 222개, 학생 48,478명에서 g ≈ 0.50 | iPhone 복습, 짧고 잦은 복습 |
+| 배운 것 옮겨 쓰기 (전이) | Pan & Rickard 2018 메타분석 | 효과 크기 192개, 평균 d ≈ 0.40. 풀이가 있는 문제에서 큼 | 문제 카드, 응용 질문 |
+| 수학 섞어서 연습하기 | Rohrer 외 2020 RCT | 중1 54학급, 61% 대 38%, d = 0.83 | 문제 카드를 유형별로 섞어 내기 |
+| 확신했던 오답 | Butterfield & Metcalfe 2001 이후 | 확신한 오답이 피드백 뒤 더 잘 고쳐짐. 교실에서도 나타남. 다시 시험하지 않으면 일주일 뒤 되돌아오기도 함 | 확신도 고르기, 세션 안에서 한 번 더 |
+| 지연 판단 | 지연 판단 메타분석 (Rhodes & Tauber 2011로 보임) | 상대 정확도 g = 0.93, 기억 자체는 g = 0.08 (원문 확인 필요) | "내일 얼마나 기억날까?" |
+| 전문성 역전 | Kalyuga 2007 리뷰 | 초보자에게 도움이 되는 안내가 숙련자에게는 방해가 됨 | 프로필별 기본값, 안내 줄여 가기 |
+| 그려서 배우기 | 2018년 이후 메타분석들 | 요약보다 나음. 안내 없이 그리면 부담이 커서 안내가 필요 | iPad 그려서 떠올리기 |
+| 게임화 | Sailer & Homner 2020 메타분석 | 인지 g = .49, 동기 g = .36. 행동 효과는 사회적 상호작용이 있을 때 커짐 | 랭킹은 1.0에 넣지 않음 |
+| 폰 사용 | 2024~2025 메타분석들 | 성적과 작은 음의 상관 (대학생 45개 연구 r = −0.12, 원문 확인 필요). 앱 차단의 성적 효과는 직접 증거를 못 찾음 | 앱 차단 대신 집중 모드 필터 |
+| AI 가드레일 | Bastani 외 2025 (PNAS) | 제한 없는 GPT: 연습 +48%, AI 없는 시험 −17%. 제한한 튜터: 손해 없음 | 답을 바로 주는 채팅 없음 |
+| 잘 설계한 AI 튜터 | Kestin 외 2025 (Sci Rep) | 교수법대로 만든 AI 튜터가 수업 시간 능동 학습보다 학습 향상 중앙값이 2배 넘음 | 떠올린 뒤 빠진 점 짚기 |
+| AI가 만든 카드 | 소규모 연구들 | 품질은 사람이 만든 것과 비슷하다는 보고가 있지만 결과가 엇갈림. 학습자는 고칠 수 있는 결과를 원함 | AI는 후보만, 사람이 고르고 고침 |
+
+### AI는 대신 해 주지 않게
+
+Bastani 외(2025)는 고등학생 약 1,000명에게 수학 연습 때 GPT를 쓰게 했어요. 일반 ChatGPT 같은 화면을 쓴 학생은 연습 점수가 48% 올랐지만, AI 없이 본 시험에서는 아무것도 안 쓴 학생보다 17% 낮았어요. 기록을 보면 대부분 정답을 그냥 물어봤어요. 배움을 지키도록 프롬프트를 짠 튜터는 연습 점수가 127% 올랐고, 시험 점수 손해는 없었어요.
+
+Kestin 외(2025)는 대학 물리 수업에서, 수업과 같은 교수법을 따르도록 만든 AI 튜터와 수업 시간 능동 학습을 비교했어요. AI 튜터 쪽의 학습 향상 중앙값이 두 배를 넘었어요. 다만 한 학교, 한 과목이었고 연구자가 튜터를 직접 만들었어요.
+
+**그래서 Engram은** AI를 답을 주는 데가 아니라 질문 후보를 만들고, 내가 먼저 떠올려 쓴 답에서 빠진 점을 짚는 데만 써요. 후보는 늘 원문 쪽을 근거로 달고, 카드로 만들지는 사람이 골라요. 직접 만들수록 더 오래 남는 생성 효과(Bertsch 외 2007)도 살리려는 거예요.
+
+### 확신했던 오답은 다시 물어보기
+
+Butterfield와 Metcalfe(2001)는 확신하고 틀린 답이 피드백을 받은 뒤 오히려 더 잘 고쳐진다는 걸 보였어요(과잉 교정 효과). 예상 밖의 정답에 더 주의를 기울이기 때문이라고 봐요. 2018년 교실 연구에서도 같은 효과가 나왔어요. 그런데 일주일 뒤에는 고쳤던 오답이 다시 나오기도 했어요.
+
+**그래서 Engram은** 정답을 보기 전에 확신도를 고를 수 있게 하고, 확신했는데 틀린 카드는 같은 세션 안에서 한 번 더 물어볼 계획이에요.
+
+### 사람마다 다르게 시작하기
+
+Kalyuga(2007)는 학습자가 아는 게 많아질수록 가장 효과적인 교수 방법이 바뀐다고 정리했어요(전문성 역전 효과). 초보자에게는 자세한 안내가 도움이 되지만, 이미 아는 사람에게는 같은 안내가 군더더기가 되어 오히려 방해해요.
+
+**그래서 Engram은** 처음 켤 때 짧은 설문으로 학년, 목표, 간격 복습 경험을 묻고, 그에 맞는 기본값과 안내 수준으로 시작할 계획이에요. 쓰면서 복습 기록이 쌓이면 안내를 줄여요.
+
 ## 출처
+
+### 1.0을 위한 추가 조사 출처
+
+- Yang 외 (2021), Testing (quizzing) boosts classroom learning: A systematic and meta-analytic review. [PubMed](https://www.pubmed.gov/33683913/)
+- Pan & Rickard (2018), Transfer of test-enhanced learning: Meta-analytic review and synthesis. [PDF](https://sc-pan.github.io/pdf/PR_2018.pdf)
+- Rohrer, Dedrick, Hartwig & Cheung (2020), A randomized controlled trial of interleaved mathematics practice. [IES 요약](https://ies.ed.gov/use-work/awards/efficacy-study-interleaved-mathematics-practice)
+- Butterfield & Metcalfe (2001) 이후 과잉 교정 효과 연구. [관련 논문](https://pmc.ncbi.nlm.nih.gov/articles/PMC4036076), [일주일 지속](https://pubmed.ncbi.nlm.nih.gov/21989771/), [교실 연구](https://pubmed.ncbi.nlm.nih.gov/29781391/)
+- 지연 판단 메타분석 (Rhodes & Tauber 2011로 보임). [요약](https://peeref.com/works/15204246)
+- Kalyuga (2007), Expertise reversal effect and its implications for learner-tailored instruction. [Springer](https://link.springer.com/article/10.1007%2Fs10648-007-9054-3)
+- 그려서 배우기 메타분석. [Springer 1](https://link.springer.com/article/10.1007/s10648-025-10067-7), [Springer 2](https://link.springer.com/article/10.1007/s10648-025-10026-2)
+- Sailer & Homner (2020), The gamification of learning: A meta-analysis. [Springer](https://link.springer.com/article/10.1007/s10648-019-09498-w)
+- 폰 사용과 성적 메타분석. [PubMed](https://pubmed.ncbi.nlm.nih.gov/40795445/)
+- Bastani 외 (2025), Generative AI without guardrails can harm learning. [Wharton 요약](https://knowledge.wharton.upenn.edu/article/without-guardrails-generative-ai-can-harm-education/), [SSRN](https://papers.ssrn.com/abstract=4895486)
+- Kestin 외 (2025), AI tutoring outperforms in-class active learning. [PMC](https://pmc.ncbi.nlm.nih.gov/articles/PMC12179260/)
+- AI가 만든 연습 문제와 카드: [arXiv 2507.05629](https://arxiv.org/html/2507.05629v2), [arXiv 2503.18995](https://arxiv.org/pdf/2503.18995), [SmartFlash](https://arxiv.org/pdf/2602.14431)
+- 의대생 Anki 사용 조사. [PMC](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC12662189/)
+
+### 이전 조사 출처
 
 - Dunlosky 외 (2013), Improving Students' Learning With Effective Learning Techniques. [APS 보도자료](https://www.psychologicalscience.org/news/releases/which-study-strategies-make-the-grade.html)
 - Rowland (2014), The effect of testing versus restudy on retention: A meta-analytic review. [PDF](https://courseware.epfl.ch/assets/courseware/v1/fdde2f0aa590bf3b1324077a6bf1540c/asset-v1%3AEPFL%2BDEMO%2B2020%2Btype%40asset%2Bblock/Rowland2014-meta-analysis.pdf)
