@@ -6,7 +6,7 @@ final class StudySettings: ObservableObject {
     static let shared = StudySettings()
 
     /// 이만큼 잊으면 '자꾸 잊는 카드'로 표시
-    static let leechThreshold = 4
+    static let leechThreshold = Card.leechThreshold
 
     private let defaults = UserDefaults.standard
 

@@ -1,15 +1,15 @@
 import Foundation
 
 /// 과목을 정하지 않은 문서의 복습 순서
-enum ReviewOrder: String, CaseIterable, Identifiable {
+public enum ReviewOrder: String, CaseIterable, Identifiable, Sendable {
     /// 섞어서 (기한 지난 카드 먼저, 새 카드는 3장마다 1장)
     case shuffled
     /// 문서 위에서부터 순서대로 (문서 → 페이지 → 위쪽 → 왼쪽)
     case document
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var label: String {
+    public var label: String {
         switch self {
         case .shuffled: return "섞어서"
         case .document: return "문서 순서대로"
@@ -18,11 +18,18 @@ enum ReviewOrder: String, CaseIterable, Identifiable {
 }
 
 /// 복습 카드 순서 정하기
-enum ReviewQueue {
+public enum ReviewQueue {
     /// 과목별로 모은 다음, 과목마다 맞는 순서로 늘어놓는다.
     /// 서로 다른 과목(수학과 국어)끼리 섞어 봐야 구별할 게 없어서 이득이 없으니, 과목 안에서만 섞는다.
-    static func build(_ cards: [Card], subject: (UUID) -> StudySubject?, order: ReviewOrder,
-                      rank: [UUID: Int]) -> [Card] {
+    public static func build(_ cards: [Card], subject: (UUID) -> StudySubject?, order: ReviewOrder,
+                             rank: [UUID: Int]) -> [Card] {
+        var rng = SystemRandomNumberGenerator()
+        return build(cards, subject: subject, order: order, rank: rank, using: &rng)
+    }
+
+    public static func build<G: RandomNumberGenerator>(_ cards: [Card], subject: (UUID) -> StudySubject?,
+                                                       order: ReviewOrder, rank: [UUID: Int],
+                                                       using rng: inout G) -> [Card] {
         var plain: [Card] = []
         var bySubject: [StudySubject: [Card]] = [:]
         for card in cards {
@@ -39,15 +46,15 @@ enum ReviewQueue {
         func earliest(_ cs: [Card]) -> Date { cs.map(\.srs.due).min() ?? .distantFuture }
         // 과목을 정하지 않은 문서: 지금까지의 기본 복습
         if !plain.isEmpty {
-            blocks.append((earliest(plain), order == .document ? positionSorted(plain, rank: rank) : mixed(plain)))
+            blocks.append((earliest(plain), order == .document ? positionSorted(plain, rank: rank) : mixed(plain, using: &rng)))
         }
         for s in StudySubject.allCases {
             guard let group = bySubject[s], !group.isEmpty else { continue }
             let ordered: [Card]
             switch s.order {
-            case .interleaved: ordered = spread(mixed(group))
+            case .interleaved: ordered = spread(mixed(group, using: &rng))
             case .inOrder: ordered = positionSorted(group, rank: rank)
-            case .blockedShuffled: ordered = blocked(group, rank: rank)
+            case .blockedShuffled: ordered = blocked(group, rank: rank, using: &rng)
             }
             blocks.append((earliest(group), ordered))
         }
@@ -59,9 +66,14 @@ enum ReviewQueue {
     }
 
     /// 기본 섞기: 기한이 지난 카드 먼저 섞고, 새 카드는 복습 3장마다 1장씩
-    static func mixed(_ cards: [Card]) -> [Card] {
-        let old = cards.filter { $0.srs.phase != .new }.shuffled()
-        let fresh = cards.filter { $0.srs.phase == .new }.shuffled()
+    public static func mixed(_ cards: [Card]) -> [Card] {
+        var rng = SystemRandomNumberGenerator()
+        return mixed(cards, using: &rng)
+    }
+
+    public static func mixed<G: RandomNumberGenerator>(_ cards: [Card], using rng: inout G) -> [Card] {
+        let old = cards.filter { $0.srs.phase != .new }.shuffled(using: &rng)
+        let fresh = cards.filter { $0.srs.phase == .new }.shuffled(using: &rng)
         guard !old.isEmpty, !fresh.isEmpty else { return old + fresh }
         var out: [Card] = []
         var i = 0, j = 0
@@ -79,7 +91,7 @@ enum ReviewQueue {
     }
 
     /// 같은 문서(안 되면 같은 페이지) 카드가 연달아 나오지 않게 고르게 펼친다
-    static func spread(_ cards: [Card]) -> [Card] {
+    public static func spread(_ cards: [Card]) -> [Card] {
         var rest = cards
         var out: [Card] = []
         out.reserveCapacity(cards.count)
@@ -98,14 +110,15 @@ enum ReviewQueue {
     }
 
     /// 문서별로 모으고, 문서 안에서는 섞는다 (순서 자체를 외우지 않게)
-    static func blocked(_ cards: [Card], rank: [UUID: Int]) -> [Card] {
+    public static func blocked<G: RandomNumberGenerator>(_ cards: [Card], rank: [UUID: Int],
+                                                         using rng: inout G) -> [Card] {
         let groups = Dictionary(grouping: cards, by: \.docID)
         let docs = groups.keys.sorted { (rank[$0] ?? Int.max, $0.uuidString) < (rank[$1] ?? Int.max, $1.uuidString) }
-        return docs.flatMap { (groups[$0] ?? []).shuffled() }
+        return docs.flatMap { (groups[$0] ?? []).shuffled(using: &rng) }
     }
 
     /// 위에서부터: 문서(사이드바 순서) → 페이지 → 위쪽 줄 먼저 → 왼쪽 먼저
-    static func positionSorted(_ cards: [Card], rank: [UUID: Int]) -> [Card] {
+    public static func positionSorted(_ cards: [Card], rank: [UUID: Int]) -> [Card] {
         cards.sorted { a, b in
             let ra = rank[a.docID] ?? Int.max, rb = rank[b.docID] ?? Int.max
             if ra != rb { return ra < rb }
@@ -122,16 +135,18 @@ enum ReviewQueue {
     }
 
     /// 사이드바에 보이는 순서: 폴더 순서 → 폴더 안 문서 → 폴더 밖 문서
-    static func documentRank(_ store: Store) -> [UUID: Int] {
+    public static func documentRank(folders: [Folder], documents: [DocumentRecord]) -> [UUID: Int] {
+        let folderIDs = Set(folders.map(\.id))
         var rank: [UUID: Int] = [:]
         var n = 0
-        for folder in store.folders {
-            for doc in store.documents(inFolder: folder.id) where rank[doc.id] == nil {
+        for folder in folders {
+            for doc in documents where doc.folderID == folder.id && rank[doc.id] == nil {
                 rank[doc.id] = n
                 n += 1
             }
         }
-        for doc in store.documents(inFolder: nil) where rank[doc.id] == nil {
+        // 폴더 밖 문서, 그리고 지워진 폴더를 가리키는 문서
+        for doc in documents where rank[doc.id] == nil && !(doc.folderID.map(folderIDs.contains) ?? false) {
             rank[doc.id] = n
             n += 1
         }

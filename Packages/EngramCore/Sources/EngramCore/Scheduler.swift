@@ -1,13 +1,12 @@
 import Foundation
-import SwiftUI
 
 /// 회상 직후 스스로 매기는 평가. 이것 자체가 메타인지 훈련이 된다.
-enum Rating: Int, CaseIterable, Identifiable {
+public enum Rating: Int, CaseIterable, Identifiable, Sendable {
     case again = 1, hard, good, easy
 
-    var id: Int { rawValue }
+    public var id: Int { rawValue }
 
-    var label: String {
+    public var label: String {
         switch self {
         case .again: return "다시"
         case .hard: return "어려움"
@@ -16,7 +15,7 @@ enum Rating: Int, CaseIterable, Identifiable {
         }
     }
 
-    var detail: String {
+    public var detail: String {
         switch self {
         case .again: return "떠오르지 않았어요"
         case .hard: return "겨우 떠올랐어요"
@@ -24,38 +23,27 @@ enum Rating: Int, CaseIterable, Identifiable {
         case .easy: return "바로 떠올랐어요"
         }
     }
-
-    var color: Color {
-        switch self {
-        case .again: return .red
-        case .hard: return .orange
-        case .good: return .green
-        case .easy: return .blue
-        }
-    }
-
-    var key: KeyEquivalent { KeyEquivalent(Character(String(rawValue))) }
 }
 
 /// FSRS-4.5 기반 간격 반복 스케줄러.
 /// "잊어버리기 직전(인출 확률 90%)"에 다시 보여 주는 것이 목표 — 너무 쉬운 복습도, 이미 잊은 뒤의 복습도 비효율적이다.
-enum Scheduler {
-    static let w: [Double] = [
+public enum Scheduler {
+    public static let w: [Double] = [
         0.4072, 1.1829, 3.1262, 15.4722, 7.2102, 0.5316, 1.0651, 0.0234, 1.616,
         0.1544, 1.0824, 1.9813, 0.0953, 0.2975, 2.2042, 0.2407, 2.9466,
     ]
-    static var desiredRetention: Double { StudySettings.shared.retention }
+    public static let defaultRetention = 0.9
     static let decay = -0.5
     static let factor = 19.0 / 81.0
     static let maxIntervalDays = 36500.0
 
-    static func retrievability(elapsedDays t: Double, stability s: Double) -> Double {
+    public static func retrievability(elapsedDays t: Double, stability s: Double) -> Double {
         guard s > 0 else { return 0 }
         return pow(1 + factor * t / s, decay)
     }
 
-    static func intervalDays(for stability: Double) -> Double {
-        let i = stability / factor * (pow(desiredRetention, 1 / decay) - 1)
+    public static func intervalDays(for stability: Double, retention: Double = defaultRetention) -> Double {
+        let i = stability / factor * (pow(retention, 1 / decay) - 1)
         return min(max(1, i.rounded()), maxIntervalDays)
     }
 
@@ -85,7 +73,8 @@ enum Scheduler {
 
     private static let day: TimeInterval = 86_400
 
-    static func schedule(_ state: SRSState, _ rating: Rating, now: Date = Date()) -> SRSState {
+    public static func schedule(_ state: SRSState, _ rating: Rating, now: Date = Date(),
+                                retention: Double = defaultRetention) -> SRSState {
         var s = state
         s.reps += 1
 
@@ -105,7 +94,7 @@ enum Scheduler {
                 s.due = now.addingTimeInterval(10 * 60)
             case .easy:
                 s.phase = .review
-                s.due = now.addingTimeInterval(intervalDays(for: s.stability) * day)
+                s.due = now.addingTimeInterval(intervalDays(for: s.stability, retention: retention) * day)
             }
 
         case .learning, .relearning:
@@ -117,11 +106,11 @@ enum Scheduler {
                 s.due = now.addingTimeInterval(10 * 60)
             case .good:
                 s.phase = .review
-                s.due = now.addingTimeInterval(intervalDays(for: s.stability) * day)
+                s.due = now.addingTimeInterval(intervalDays(for: s.stability, retention: retention) * day)
             case .easy:
                 s.phase = .review
                 s.stability = s.stability * 1.5
-                s.due = now.addingTimeInterval(intervalDays(for: s.stability) * day)
+                s.due = now.addingTimeInterval(intervalDays(for: s.stability, retention: retention) * day)
             }
 
         case .review:
@@ -135,7 +124,7 @@ enum Scheduler {
                 s.due = now.addingTimeInterval(10 * 60)
             } else {
                 s.stability = recallStability(d: state.difficulty, s: state.stability, r: r, rating: rating)
-                s.due = now.addingTimeInterval(intervalDays(for: s.stability) * day)
+                s.due = now.addingTimeInterval(intervalDays(for: s.stability, retention: retention) * day)
             }
         }
 
@@ -143,7 +132,7 @@ enum Scheduler {
         return s
     }
 
-    static func label(from now: Date, to due: Date) -> String {
+    public static func label(from now: Date, to due: Date) -> String {
         let sec = due.timeIntervalSince(now)
         if sec < 60 { return "1분 안" }
         if sec < 3600 { return "\(Int((sec / 60).rounded()))분" }
@@ -154,7 +143,7 @@ enum Scheduler {
         return String(format: "%.1f년", Double(d) / 365)
     }
 
-    static func dueLabel(_ card: Card, now: Date = Date()) -> String {
+    public static func dueLabel(_ card: Card, now: Date = Date()) -> String {
         if card.srs.phase == .new { return "새 카드" }
         if card.srs.due <= now { return "지금" }
         return label(from: now, to: card.srs.due) + " 후"

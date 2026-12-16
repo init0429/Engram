@@ -380,9 +380,7 @@ final class Store: ObservableObject {
 
     /// 오늘 더 시작할 수 있는 새 카드 수 (nil = 제한 없음)
     var newSlotsLeft: Int? {
-        let limit = StudySettings.shared.newPerDay
-        guard limit > 0 else { return nil }
-        return max(0, limit - newToday)
+        DueCards.newSlotsLeft(limit: StudySettings.shared.newPerDay, introducedToday: newToday)
     }
 
     var newToday: Int { newIntroduced[Store.dayKey(Date())] ?? 0 }
@@ -390,17 +388,7 @@ final class Store: ObservableObject {
     /// 지금 복습할 카드 — 보류 제외, 새 카드는 하루 한도까지만 (오래된 것부터).
     /// 범위를 정하지 않으면 연습 문서 카드는 빠진다.
     func dueCards(now: Date = Date(), docIDs: Set<UUID>?) -> [Card] {
-        let due = cards.filter { c in
-            guard !c.isSuspended, c.srs.due <= now else { return false }
-            if let docIDs { return docIDs.contains(c.docID) }
-            return !practiceIDs.contains(c.docID)
-        }
-        let seen = due.filter { $0.srs.phase != .new }
-        let practiceNew = due.filter { $0.srs.phase == .new && practiceIDs.contains($0.docID) }
-        var fresh = due.filter { $0.srs.phase == .new && !practiceIDs.contains($0.docID) }
-            .sorted { $0.createdAt < $1.createdAt }
-        if let slots = newSlotsLeft, fresh.count > slots { fresh = Array(fresh.prefix(slots)) }
-        return seen + fresh + practiceNew
+        DueCards.select(from: cards, now: now, docIDs: docIDs, practiceIDs: practiceIDs, newSlotsLeft: newSlotsLeft)
     }
 
     func dueCards(now: Date = Date(), docID: UUID? = nil) -> [Card] {
@@ -433,15 +421,7 @@ final class Store: ObservableObject {
 
     /// 오늘부터 days 일 동안 날마다 예정된 복습 수 (0번째 = 오늘, 밀린 것 포함). 새 카드는 제외.
     func forecast(days: Int, now: Date = Date()) -> [Int] {
-        let cal = Calendar.current
-        let start = cal.startOfDay(for: now)
-        var out = Array(repeating: 0, count: days)
-        for c in realCards where !c.isSuspended && c.srs.phase != .new {
-            let d = cal.dateComponents([.day], from: start, to: cal.startOfDay(for: c.srs.due)).day ?? 0
-            let i = max(0, d)
-            if i < days { out[i] += 1 }
-        }
-        return out
+        DueCards.forecast(realCards, days: days, now: now)
     }
 
     /// 카드에 남긴 내 설명 (비우면 지운다)

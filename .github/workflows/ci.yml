@@ -1,0 +1,35 @@
+name: CI
+
+# 푸시할 때마다 macOS 러너에서 코어 테스트와 맥 앱 빌드를 돌린다.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: 테스트와 맥 앱 빌드
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 가장 새 정식 Xcode 고르기
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -v -i -E 'beta|release_candidate' | sort -V | tail -1)
+          echo "선택: $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          swift --version
+
+      - name: 코어 단위 테스트
+        run: ./test.sh
+
+      - name: 맥 앱 빌드 (경고도 실패로)
+        run: |
+          swift build -c release -Xswiftc -warnings-as-errors
+          ./build.sh

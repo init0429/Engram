@@ -1,14 +1,14 @@
-import SwiftUI
+import Foundation
 
 /// 문서 과목. 과목마다 효과가 확인된 공부법이 달라서 복습 단계와 순서가 달라진다.
 /// 과목을 정하지 않은 문서는 기본 복습(떠올리기 → 정답 → 평가)을 그대로 쓴다.
 /// 근거는 docs/SUBJECTS.md 에 정리했다.
-enum StudySubject: String, CaseIterable, Identifiable {
+public enum StudySubject: String, CaseIterable, Identifiable, Codable, Sendable {
     case math, science, korean, language, social, computing, medicine
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var label: String {
+    public var label: String {
         switch self {
         case .math: return "수학"
         case .science: return "과학"
@@ -20,7 +20,7 @@ enum StudySubject: String, CaseIterable, Identifiable {
         }
     }
 
-    var symbol: String {
+    public var symbol: String {
         switch self {
         case .math: return "function"
         case .science: return "atom"
@@ -32,20 +32,9 @@ enum StudySubject: String, CaseIterable, Identifiable {
         }
     }
 
-    var color: Color {
-        switch self {
-        case .math: return .blue
-        case .science: return .teal
-        case .korean: return .orange
-        case .language: return .purple
-        case .social: return .brown
-        case .computing: return .indigo
-        case .medicine: return .red
-        }
-    }
 
     /// 어떤 문서에 맞는지 (설정 화면 안내)
-    var examples: String {
+    public var examples: String {
         switch self {
         case .math: return "수학, 통계, 물리 계산 문제"
         case .science: return "물리, 화학, 생명과학, 지구과학 개념"
@@ -59,7 +48,7 @@ enum StudySubject: String, CaseIterable, Identifiable {
 
     // MARK: 복습 순서
 
-    var order: SubjectOrder {
+    public var order: SubjectOrder {
         switch self {
         case .math, .science, .computing, .medicine: return .interleaved
         case .korean, .social: return .inOrder
@@ -70,13 +59,13 @@ enum StudySubject: String, CaseIterable, Identifiable {
     // MARK: 복습 단계
 
     /// 문서(글)를 시작할 때 중심 내용·흐름을 먼저 떠올려 쓴다 (자유 회상)
-    var opensWithRecall: Bool { self == .korean || self == .social }
+    public var opensWithRecall: Bool { self == .korean || self == .social }
 
     /// 문서(글)를 마칠 때 시험 문제를 하나 만든다 (질문 생성)
-    var closesWithQuestion: Bool { self == .korean }
+    public var closesWithQuestion: Bool { self == .korean }
 
     /// 처음에 떠올리기 단계의 제목과 안내
-    func openingPrompt(title: String) -> (title: String, prompt: String) {
+    public func openingPrompt(title: String) -> (title: String, prompt: String) {
         switch self {
         case .social:
             return ("흐름 떠올리기", "‘\(title)’에서 일어난 일이나 개념의 흐름을 보지 말고 순서대로 써 보세요.")
@@ -86,7 +75,7 @@ enum StudySubject: String, CaseIterable, Identifiable {
     }
 
     /// 카드 한 장을 복습하는 방식
-    func style(for card: Card) -> ReviewStyle {
+    public func style(for card: Card) -> ReviewStyle {
         var s = ReviewStyle()
         switch self {
         case .math:
@@ -132,7 +121,7 @@ enum StudySubject: String, CaseIterable, Identifiable {
     }
 
     /// 줄 맞추기(Parsons)에 쓰는 줄 — 빈 줄은 빼고 들여쓰기는 남긴다
-    static func codeLines(_ text: String) -> [String] {
+    public static func codeLines(_ text: String) -> [String] {
         text.components(separatedBy: .newlines)
             .map { line -> String in
                 var l = line
@@ -145,7 +134,7 @@ enum StudySubject: String, CaseIterable, Identifiable {
     // MARK: 안내 문구
 
     /// 복습 단계 (설정 화면, 복습 화면 도움말)
-    var steps: [String] {
+    public var steps: [String] {
         switch self {
         case .math:
             return ["어떤 개념·방법을 쓸지 먼저 정하기", "종이나 필기 페이지에 직접 풀기", "풀이와 비교하기",
@@ -171,7 +160,7 @@ enum StudySubject: String, CaseIterable, Identifiable {
     }
 
     /// 근거 요약 (자세한 건 docs/SUBJECTS.md)
-    var evidence: String {
+    public var evidence: String {
         switch self {
         case .math:
             return "섞어서 연습한 반이 한 달 뒤 시험에서 61% 대 38% (Rohrer 외, 2019). 풀이 예제로 공부하기 g = 0.48 (Barbieri 외, 2023). 먼저 풀어 보고 배우면 개념 이해가 깊어져요 (Sinha & Kapur, 2021)."
@@ -191,7 +180,7 @@ enum StudySubject: String, CaseIterable, Identifiable {
     }
 }
 
-enum SubjectOrder {
+public enum SubjectOrder: Sendable {
     /// 다른 문서·단원 카드와 섞고, 같은 문서·페이지 카드가 연달아 나오지 않게 (교차 학습)
     case interleaved
     /// 문서별로 모아 위에서부터 순서대로 (글의 흐름, 시간 순서)
@@ -199,7 +188,7 @@ enum SubjectOrder {
     /// 문서별로 모으되 그 안에서는 섞기 (낱말은 섞지 않는 게 낫고, 순서를 외우지 않게)
     case blockedShuffled
 
-    var label: String {
+    public var label: String {
         switch self {
         case .interleaved: return "다른 문서·단원 카드와 섞어서"
         case .inOrder: return "문서별로, 위에서부터 순서대로"
@@ -209,7 +198,7 @@ enum SubjectOrder {
 }
 
 /// 정답을 보기 전에 답을 어떻게 내 보는지
-enum AnswerInput: Equatable {
+public enum AnswerInput: Equatable, Sendable {
     case none
     /// 한 줄로 써 보기
     case line
@@ -220,30 +209,38 @@ enum AnswerInput: Equatable {
 }
 
 /// 평가한 다음 설명을 남기는 단계
-struct Reflect: Equatable {
-    let title: String
-    let prompt: String
+public struct Reflect: Equatable, Sendable {
+    public let title: String
+    public let prompt: String
     /// 이 평가를 골랐을 때만 묻는다
-    let ratings: Set<Rating>
+    public let ratings: Set<Rating>
+
+    public init(title: String, prompt: String, ratings: Set<Rating>) {
+        self.title = title
+        self.prompt = prompt
+        self.ratings = ratings
+    }
 }
 
 /// 카드 한 장의 복습 방식
-struct ReviewStyle: Equatable {
+public struct ReviewStyle: Equatable, Sendable {
     /// 어떤 개념·방법을 쓸지 먼저 정하기 (수학)
-    var plan = false
+    public var plan = false
     /// 종이나 필기 페이지에 직접 풀어 보기 (수학)
-    var attempt = false
-    var input: AnswerInput = .none
+    public var attempt = false
+    public var input: AnswerInput = .none
     /// 확신도를 고르면서 정답 보기 (과학)
-    var confidence = false
-    var reflect: Reflect? = nil
+    public var confidence = false
+    public var reflect: Reflect? = nil
+
+    public init() {}
 }
 
 /// 정답을 보기 전에 고르는 확신도
-enum Confidence: Int {
+public enum Confidence: Int, Sendable {
     case sure = 1, maybe, unsure
 
-    var label: String {
+    public var label: String {
         switch self {
         case .sure: return "확실해요"
         case .maybe: return "아마도"
