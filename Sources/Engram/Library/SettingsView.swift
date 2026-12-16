@@ -505,6 +505,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            BackupSection()
             UpdateSection(updates: UpdateCenter.shared)
             Section {
                 HStack {

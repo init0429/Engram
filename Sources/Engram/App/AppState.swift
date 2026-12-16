@@ -310,6 +310,14 @@ final class AppState: ObservableObject {
     }
 
     /// 다른 기기에서 고친 PDF 를 받았으면 쉬고 있는 리더를 버려서 다음에 열 때 새 파일을 읽게 한다
+    /// 백업에서 되살린 뒤: 열린 문서를 모두 닫고 홈으로 (예전 PDF 를 계속 고치지 않게)
+    func closeAllReaders() {
+        saveAll()
+        selection = .home
+        controllers.removeAll()
+        recent.removeAll()
+    }
+
     func dropStaleReaders(_ ids: [UUID]) {
         for id in ids where activeReader?.docID != id {
             if controllers[id]?.hasUnsavedChanges == true { continue }

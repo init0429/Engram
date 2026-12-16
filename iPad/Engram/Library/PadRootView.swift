@@ -171,6 +171,10 @@ struct PadRootView: View {
             }
         }
         .onReceive(route.$pending) { handle($0) }
+        .onReceive(NotificationCenter.default.publisher(for: PadBackupSection.libraryReplaced)) { _ in
+            // 되살린 뒤에는 열려 있던 문서를 닫는다 (예전 PDF 를 계속 고치지 않게)
+            if case .document = selection { selection = .review }
+        }
         .alert("가져오지 못했어요", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
             Button("확인", role: .cancel) {}
         } message: {
@@ -526,6 +530,7 @@ struct PadSettingsView: View {
                     Toggle("두 버튼으로 평가 (다시 / 알았어요)", isOn: $settings.twoButtons)
                     Toggle("가리기에서 떠올렸는지 묻기", isOn: $settings.recallFeedback)
                 }
+                PadBackupSection()
                 Section {
                     if let label = focus.label(in: store) {
                         LabeledContent("지금 복습하는 폴더", value: label)

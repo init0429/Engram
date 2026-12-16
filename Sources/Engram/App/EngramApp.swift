@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         CloudSync.shared.start()
         // 며칠 쉬고 돌아왔으면 밀린 복습을 며칠에 나눈다
         Store.shared.updateComeback()
+        // 하루에 한 번 카드와 기록을 Backups/Auto 에 남긴다 (최근 10개)
+        LibraryBackup.autoBackup(Store.shared)
         // 새 버전 알림: 켜자마자 부르지 않고 조금 뒤에, 하루에 한 번만 확인한다
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(5))

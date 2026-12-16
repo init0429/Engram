@@ -42,6 +42,8 @@ struct EngramPadApp: App {
                 .onOpenURL { route.open($0) }
                 .onAppear { TodayPublisher.shared.start(store: Store.shared, focus: FocusFilter.shared) }
                 .task {
+                    // 하루에 한 번 카드와 기록을 Backups/Auto 에 남긴다 (최근 10개)
+                    LibraryBackup.autoBackup(Store.shared)
                     // 내 기록으로 FSRS 다시 맞추기: 한 달에 한 번이나 기록이 두 배가 됐을 때만 (뒤에서 계산)
                     try? await Task.sleep(for: .seconds(8))
                     await FSRSTuning.shared.refit()

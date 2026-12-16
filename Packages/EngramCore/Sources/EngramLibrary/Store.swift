@@ -137,6 +137,16 @@ public final class Store: ObservableObject {
         }
     }
 
+    /// 백업에서 되살린 라이브러리로 통째로 바꾸고 저장한다 (iCloud 를 켜 두었으면 다른 기기에도 알린다)
+    public func replaceLibrary(with snap: LibrarySnapshot) {
+        readOnly = false
+        apply(snap)
+        saveNow()
+    }
+
+    /// library.json 파일 자리
+    public var libraryFileURL: URL { fileURL }
+
     /// 다른 기기와 합친 라이브러리로 바꾼다. 동기화를 다시 부르지 않고 이 기기 파일에만 저장한다.
     public func applySynced(_ snap: LibrarySnapshot) {
         guard !readOnly else { return }
