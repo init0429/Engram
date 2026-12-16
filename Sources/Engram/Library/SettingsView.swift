@@ -128,6 +128,8 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            FSRSTuningSection(study: study, tuning: FSRSTuning.shared)
+
             Section {
                 Stepper(value: $study.dailyGoal, in: 0...500, step: 5) {
                     HStack {
@@ -376,7 +378,7 @@ struct SettingsView: View {
 
     private var retentionHint: String {
         // 같은 안정도에서 간격은 (R^(1/decay) - 1) 에 비례 (FSRS-6) — 90% 기준 상대 비교
-        let decay = FSRS().decay
+        let decay = FSRS(parameters: Scheduler.parameters).decay
         let base = pow(0.9, 1 / decay) - 1
         let cur = pow(study.retention, 1 / decay) - 1
         let ratio = cur / base
@@ -555,6 +557,76 @@ struct CloudSyncSection: View {
         case .syncing: return "맞추는 중…"
         case .synced(let date): return "\(date.formatted(date: .omitted, time: .shortened))에 맞췄어요"
         case .failed(let message): return message
+        }
+    }
+}
+
+/// 설정 > 복습: 내 기록으로 FSRS 맞추기
+struct FSRSTuningSection: View {
+    @ObservedObject var study: StudySettings
+    @ObservedObject var tuning: FSRSTuning
+    @State private var message: String?
+
+    var body: some View {
+        Section {
+            Toggle("한 달에 한 번 저절로 맞추기", isOn: $study.fsrsAutoFit)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(status)
+                if let fit = study.fsrsFit {
+                    Text(lossLine(fit))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let message {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            HStack {
+                Spacer()
+                if tuning.running { ProgressView().controlSize(.small) }
+                Button("기본값으로") {
+                    tuning.reset(settings: study)
+                    message = "기본값으로 돌아갔어요. 다음 복습부터 적용돼요."
+                }
+                .disabled(study.fsrsParameters == nil || tuning.running)
+                Button("지금 맞추기") { fitNow() }
+                    .disabled(tuning.running)
+            }
+        } header: {
+            Text("내 기록으로 맞추기")
+        } footer: {
+            Text("복습 기록으로 FSRS-6 매개변수 21개를 다시 맞춰요. 새 값이 지금 값보다 내 기록을 더 잘 맞힐 때만 바꾸고, 이미 잡힌 복습 날짜는 그대로 둔 채 다음 복습부터 써요. 계산은 이 기기에서만 해요.")
+        }
+    }
+
+    private var status: String {
+        guard study.fsrsParameters != nil, let fit = study.fsrsFit else { return "기본 매개변수를 쓰고 있어요." }
+        return "복습 \(fit.reviews.formatted())번으로 맞춘 값을 쓰고 있어요 · \(fit.date.formatted(date: .abbreviated, time: .omitted))"
+    }
+
+    private func lossLine(_ fit: FSRSFitRecord) -> String {
+        let before = String(format: "%.3f", fit.lossBefore)
+        let after = String(format: "%.3f", fit.lossAfter)
+        if fit.applied {
+            let cut = fit.lossBefore > 0 ? Int(((1 - fit.lossAfter / fit.lossBefore) * 100).rounded()) : 0
+            return "예측 오차 \(before) → \(after) (\(cut)% 줄었어요, 낮을수록 잘 맞혀요)"
+        }
+        return "마지막으로 맞춘 값(오차 \(after))이 지금 값(\(before))보다 낫지 않아서 그대로 뒀어요."
+    }
+
+    private func fitNow() {
+        message = nil
+        Task { @MainActor in
+            switch await tuning.refit(settings: study, force: true) {
+            case .needMore(let n):
+                message = "하루 넘게 지나서 본 복습이 \(FSRSOptimizer.minimumReviews)번은 있어야 맞출 수 있어요 (지금 \(n)번)."
+            case .fitted(let fit):
+                message = fit.applied ? "새 값을 쓰기 시작했어요." : nil
+            case .notDue:
+                break
+            }
         }
     }
 }

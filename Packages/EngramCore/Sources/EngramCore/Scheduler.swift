@@ -31,13 +31,27 @@ public enum Scheduler {
     public static let defaultRetention = FSRS.defaultRetention
     private static let day: TimeInterval = 86_400
 
+    /// 지금 쓰는 FSRS-6 매개변수. 내 기록으로 맞췄으면 그 값이고, 아니면 기본값이다.
+    /// 앱이 설정을 읽을 때 넣는다. 맞지 않는 값(개수·범위)을 넣으면 기본값을 쓴다.
+    public static var parameters: [Double] {
+        get { active.value }
+        set { active.value = validated(newValue) }
+    }
+
+    /// 21개이고 범위 안이면 그대로, 아니면 기본값
+    public static func validated(_ p: [Double]) -> [Double] {
+        FSRSOptimizer.isValid(p) ? p : FSRS.defaultParameters
+    }
+
+    private static let active = ParameterBox(FSRS.defaultParameters)
+
     public static func fsrs(retention: Double) -> FSRS {
-        FSRS(desiredRetention: retention)
+        FSRS(parameters: parameters, desiredRetention: retention)
     }
 
     /// 마지막 복습 뒤 t 일이 지났을 때 떠올릴 확률 (화면 표시용이라 소수 날 수도 받는다)
     public static func retrievability(elapsedDays t: Double, stability s: Double) -> Double {
-        FSRS().retrievability(elapsedDays: t, stability: s)
+        FSRS(parameters: parameters).retrievability(elapsedDays: t, stability: s)
     }
 
     public static func intervalDays(for stability: Double, retention: Double = defaultRetention) -> Double {
@@ -71,5 +85,18 @@ public enum Scheduler {
         if card.srs.phase == .new { return "새 카드" }
         if card.srs.due <= now { return "지금" }
         return label(from: now, to: card.srs.due) + " 후"
+    }
+}
+
+/// 여러 스레드에서 읽고 쓰는 매개변수 (복습 화면은 메인, 다시 맞추기는 뒤에서)
+private final class ParameterBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [Double]
+
+    init(_ value: [Double]) { stored = value }
+
+    var value: [Double] {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
     }
 }

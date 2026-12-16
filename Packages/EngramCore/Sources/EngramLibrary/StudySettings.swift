@@ -22,6 +22,29 @@ public final class StudySettings: ObservableObject {
     @Published public var newPerDay: Int { didSet { defaults.set(newPerDay, forKey: "study.newPerDay") } }
     /// 하루 복습 목표 (장, 0 = 목표 없음) — 공부 기록 달력의 색이 목표 기준으로 칠해진다
     @Published public var dailyGoal: Int { didSet { defaults.set(dailyGoal, forKey: "study.dailyGoal") } }
+    /// 내 기록으로 맞춘 FSRS-6 매개변수 (nil 이면 기본값). 바꾸면 다음 복습부터 스케줄러가 쓴다.
+    @Published public var fsrsParameters: [Double]? {
+        didSet {
+            if let p = fsrsParameters, FSRSOptimizer.isValid(p) {
+                defaults.set(p, forKey: "study.fsrsParameters")
+            } else {
+                defaults.removeObject(forKey: "study.fsrsParameters")
+            }
+            Scheduler.parameters = fsrsParameters ?? FSRS.defaultParameters
+        }
+    }
+    /// 마지막으로 맞춘 결과 (화면에 보여 준다)
+    @Published public var fsrsFit: FSRSFitRecord? {
+        didSet {
+            if let fsrsFit, let data = try? JSONEncoder().encode(fsrsFit) {
+                defaults.set(data, forKey: "study.fsrsFit")
+            } else {
+                defaults.removeObject(forKey: "study.fsrsFit")
+            }
+        }
+    }
+    /// 한 달에 한 번, 또는 기록이 두 배가 되면 저절로 다시 맞춘다
+    @Published public var fsrsAutoFit: Bool { didSet { defaults.set(fsrsAutoFit, forKey: "study.fsrsAutoFit") } }
     /// 사진을 가져올 때 글자를 인식해 형광펜·검색이 되게 할지
     @Published public var recognizeText: Bool { didSet { defaults.set(recognizeText, forKey: "import.ocr") } }
 
@@ -132,6 +155,13 @@ public final class StudySettings: ObservableObject {
         _newPerDay = Published(initialValue: d.object(forKey: "study.newPerDay") as? Int ?? 20)
         _dailyGoal = Published(initialValue: d.object(forKey: "study.dailyGoal") as? Int ?? 30)
         _recognizeText = Published(initialValue: d.object(forKey: "import.ocr") as? Bool ?? true)
+        let fitted = (d.array(forKey: "study.fsrsParameters") as? [Double]).flatMap { FSRSOptimizer.isValid($0) ? $0 : nil }
+        _fsrsParameters = Published(initialValue: fitted)
+        _fsrsFit = Published(initialValue: d.data(forKey: "study.fsrsFit").flatMap {
+            try? JSONDecoder().decode(FSRSFitRecord.self, from: $0)
+        })
+        _fsrsAutoFit = Published(initialValue: d.object(forKey: "study.fsrsAutoFit") as? Bool ?? true)
+        Scheduler.parameters = fitted ?? FSRS.defaultParameters
 
         _typeAnswers = Published(initialValue: d.bool(forKey: "study.typeAnswers"))
         _twoButtons = Published(initialValue: d.bool(forKey: "study.twoButtons"))

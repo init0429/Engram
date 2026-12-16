@@ -22,6 +22,11 @@ struct EngramPadApp: App {
                 .environmentObject(store)
                 .environmentObject(sync)
                 .environmentObject(settings)
+                .task {
+                    // 내 기록으로 FSRS 다시 맞추기: 한 달에 한 번이나 기록이 두 배가 됐을 때만 (뒤에서 계산)
+                    try? await Task.sleep(for: .seconds(8))
+                    await FSRSTuning.shared.refit()
+                }
         }
         .onChange(of: phase) { _, new in
             switch new {

@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(5))
             UpdateCenter.shared.checkOnLaunch()
+            // 내 기록으로 FSRS 다시 맞추기: 한 달에 한 번이나 기록이 두 배가 됐을 때만 (뒤에서 계산)
+            await FSRSTuning.shared.refit()
         }
     }
 
