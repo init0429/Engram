@@ -17,8 +17,10 @@ struct StoreHistoryTests {
         store.addCard(card)
         let start = Date(timeIntervalSince1970: 1_772_442_000)
         for i in 0..<16_000 {
-            store.logReview(card, rating: .good, seconds: 2, kind: i == 0 ? .pretest : .review,
-                            confidence: i == 1 ? .sure : nil, at: start + Double(i) * 60)
+            let kind: ReviewKind = i == 0 ? .pretest : .review
+            let confidence: Confidence? = i == 1 ? .sure : nil
+            store.logReview(card, rating: .good, seconds: 2, kind: kind, confidence: confidence,
+                            at: start.addingTimeInterval(Double(i) * 60))
         }
         store.saveNow()
 

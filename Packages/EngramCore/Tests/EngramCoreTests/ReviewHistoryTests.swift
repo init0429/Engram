@@ -56,6 +56,13 @@ struct ReviewHistoryTests {
         #expect(withNull == cram)
     }
 
+    func byCardThenDate(_ events: [ReviewEvent]) -> [ReviewEvent] {
+        events.sorted { (a: ReviewEvent, b: ReviewEvent) -> Bool in
+            if a.cardID != b.cardID { return a.cardID.uuidString < b.cardID.uuidString }
+            return a.date < b.date
+        }
+    }
+
     @Test("카드별로 묶었다가 풀면 시간순 기록이 그대로 돌아온다")
     func roundTrip() throws {
         let a = UUID(), b = UUID()
@@ -77,9 +84,7 @@ struct ReviewHistoryTests {
         #expect(back.map(\.confidence) == [nil, nil, .unsure, nil])
         #expect(back.map(\.seconds) == [4.2, 7, 1.5, 2])
         #expect(back.map { ReviewHistory.millis($0.date) } == events.map { ReviewHistory.millis($0.date) })
-        #expect(back.sorted { $0.cardID.uuidString < $1.cardID.uuidString || ($0.cardID == $1.cardID && $0.date < $1.date) }
-                == events.sorted { $0.cardID.uuidString < $1.cardID.uuidString || ($0.cardID == $1.cardID && $0.date < $1.date) },
-                "저장했다 읽어도 같은 값")
+        #expect(byCardThenDate(back) == byCardThenDate(events), "저장했다 읽어도 같은 값")
         // 동기화 키가 바뀌지 않아야 다른 기기 기록과 겹치지 않는다
         #expect(back.map(SyncMerge.eventKey) == events.map(SyncMerge.eventKey))
     }
@@ -87,9 +92,10 @@ struct ReviewHistoryTests {
     @Test("형식 2 파일을 읽어 형식 3으로 저장하면 reviewLog 대신 history 로 적힌다")
     func formatTwoToThree() throws {
         let card = makeCard(doc: doc)
-        let events = (0..<3).map {
-            ReviewEvent(cardID: card.id, docID: doc, date: t0 + Double($0) * day, rating: 3, seconds: 5,
-                        cram: $0 == 1 ? true : nil)
+        let events: [ReviewEvent] = (0..<3).map { (i: Int) -> ReviewEvent in
+            let cram: Bool? = i == 1 ? true : nil
+            return ReviewEvent(cardID: card.id, docID: doc, date: t0.addingTimeInterval(Double(i) * day), rating: 3,
+                               seconds: 5, cram: cram)
         }
         var two = LibrarySnapshot(formatVersion: 2, cards: [card], reviewLog: events)
         let json2 = try encode(two)
@@ -115,9 +121,14 @@ struct ReviewHistoryTests {
     @Test("기록이 많아도 지우지 않고, 한 건에 30바이트 안쪽이다")
     func noTruncation() throws {
         let cards = (0..<200).map { _ in UUID() }
-        let events = (0..<40_000).map { i in
-            ReviewEvent(cardID: cards[i % cards.count], docID: doc, date: t0 + Double(i) * 600,
-                        rating: i % 7 == 0 ? 1 : 3, seconds: Double(i % 90) / 10, kind: i % 11 == 0 ? .cram : .review)
+        // 타입을 다 적는다: 타입 없는 삼항식이 겹치는 init 과 섞이면 Xcode 26.3 의 Swift 가 타입 검사를 포기한다
+        let events: [ReviewEvent] = (0..<40_000).map { (i: Int) -> ReviewEvent in
+            let date: Date = t0.addingTimeInterval(Double(i) * 600)
+            let rating: Int = i % 7 == 0 ? 1 : 3
+            let seconds: Double = Double(i % 90) / 10
+            let kind: ReviewKind = i % 11 == 0 ? .cram : .review
+            return ReviewEvent(cardID: cards[i % cards.count], docID: doc, date: date, rating: rating,
+                               seconds: seconds, kind: kind)
         }
         let snap = LibrarySnapshot(reviewLog: events)
         let data = try JSONEncoder().encode(snap)
