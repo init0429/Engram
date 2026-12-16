@@ -1150,7 +1150,7 @@ final class ReaderController: NSObject, ObservableObject {
     func finishRecallCheck(_ check: RecallCheck, remembered: Set<UUID>) -> [UUID] {
         let now = Date()
         for card in check.cards {
-            store.logReview(card, rating: remembered.contains(card.id) ? .good : .again, seconds: 0, cram: true, at: now)
+            store.logReview(card, rating: remembered.contains(card.id) ? .good : .again, seconds: 0, kind: .coverWrite, at: now)
         }
         return check.cards.map(\.id).filter { !remembered.contains($0) }
     }
@@ -1274,7 +1274,7 @@ final class ReaderController: NSObject, ObservableObject {
             store.updateCard(card)
             if wasNew { store.logNewIntroduced(docID: docID, at: now) }
         }
-        let event = store.logReview(before, rating: rating, seconds: seconds, cram: !schedule, at: now)
+        let event = store.logReview(before, rating: rating, seconds: seconds, kind: schedule ? .cover : .cram, at: now)
         undo?.registerUndo(withTarget: self) { target in
             target.store.undoReview(event, restoring: before, newIntroduced: wasNew && schedule)
             target.recallRated.remove(before.id)

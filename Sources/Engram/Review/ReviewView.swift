@@ -365,7 +365,9 @@ struct ReviewView: View {
         Tutorial.shared.complete(.review)
         reviewed += 1
         if rating == .again { forgotten += 1 }
-        let event = store.logReview(card, rating: rating, seconds: thinking, cram: cram, at: now)
+        let kind: ReviewKind = cram ? (request?.pretest == true ? .pretest : .cram) : .review
+        let event = store.logReview(card, rating: rating, seconds: thinking, kind: kind,
+                                    confidence: confidence, at: now)
         var newLogged = false
 
         queue.removeAll { $0 == card.id }

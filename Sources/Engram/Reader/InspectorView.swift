@@ -138,7 +138,7 @@ struct InspectorView: View {
                 if !testable.isEmpty {
                     Button("먼저 풀어 보기") {
                         app.startCram(cardIDs: testable.map(\.id), title: "p.\(page + 1) 먼저 떠올리기",
-                                      returnTo: controller.docID)
+                                      returnTo: controller.docID, pretest: true)
                     }
                     .buttonStyle(.link)
                     .font(.caption)

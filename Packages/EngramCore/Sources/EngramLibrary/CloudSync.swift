@@ -314,8 +314,7 @@ public final class CloudSync: ObservableObject {
         out.otherDevices = remotes.map(\.deviceName).sorted()
 
         // 2. 합치기
-        let merged = SyncMerge.merge(local: input.library, ledger: ledger, remotes: remotes,
-                                     reviewLogLimit: Store.reviewLogLimit)
+        let merged = SyncMerge.merge(local: input.library, ledger: ledger, remotes: remotes)
         ledger = merged.ledger
         out.merged = merged
 

@@ -231,6 +231,33 @@ public struct Folder: Codable, Identifiable, Equatable, Sendable {
 
 // MARK: - 복습 기록
 
+/// 어디서 떠올렸는지. 나중에 내 기록으로 FSRS 를 맞추거나 통계를 낼 때 가려 쓴다.
+public enum ReviewKind: Int, Codable, Sendable, CaseIterable {
+    /// 복습 화면에서 일정대로 푼 것
+    case review = 0
+    /// 몰아보기 (일정에 영향 없음)
+    case cram = 1
+    /// 다시 읽기 전에 먼저 풀어 본 것 (사전 질문·몸풀기, 일정에 영향 없음)
+    case pretest = 2
+    /// 리더의 가리기 모드에서 떠올린 것 (일정에 들어감)
+    case cover = 3
+    /// 페이지를 덮고 쓴 다음 칠한 곳과 비교한 것 (일정에 영향 없음)
+    case coverWrite = 4
+
+    /// 복습 일정을 바꾸는 종류인지
+    public var affectsSchedule: Bool { self == .review || self == .cover }
+
+    public var label: String {
+        switch self {
+        case .review: return "복습"
+        case .cram: return "몰아보기"
+        case .pretest: return "먼저 떠올리기"
+        case .cover: return "가리기"
+        case .coverWrite: return "덮고 쓰기"
+        }
+    }
+}
+
 /// 카드 한 장을 한 번 풀 때마다 남는 기록 (공부 기록 달력에서 그날 무엇을 했는지 보여 준다)
 public struct ReviewEvent: Codable, Equatable, Sendable {
     public var cardID: UUID
@@ -238,21 +265,41 @@ public struct ReviewEvent: Codable, Equatable, Sendable {
     public var date: Date
     public var rating: Int
     public var seconds: Double
-    /// 몰아보기(일정에 영향 없음)였는지
+    /// 몰아보기(일정에 영향 없음)였는지. v0.9 부터는 kind 로 정해지고, 예전 기록과 맞추려고 남겨 둔다.
     public var cram: Bool?
+    /// 어디서 떠올렸는지 (v0.9 부터). 복습·몰아보기는 cram 만으로 알 수 있어서 nil 로 둔다 —
+    /// 그래야 예전 기록과 새 기록이 같은 모양이고, 저장했다 읽어도 똑같이 돌아온다.
+    public var kind: ReviewKind?
+    /// 정답을 보기 전에 고른 확신도 (고르지 않았으면 nil)
+    public var confidence: Confidence?
 
     enum CodingKeys: String, CodingKey {
         case cardID = "c", docID = "d", date = "t", rating = "r", seconds = "s", cram = "x"
+        case kind = "k", confidence = "f"
     }
 
-    public init(cardID: UUID, docID: UUID, date: Date, rating: Int, seconds: Double, cram: Bool? = nil) {
+    public init(cardID: UUID, docID: UUID, date: Date, rating: Int, seconds: Double, cram: Bool? = nil,
+                kind: ReviewKind? = nil, confidence: Confidence? = nil) {
         self.cardID = cardID
         self.docID = docID
         self.date = date
         self.rating = rating
         self.seconds = seconds
         self.cram = cram
+        self.kind = kind
+        self.confidence = confidence
     }
+
+    /// 종류를 주면 cram 은 거기서 정한다
+    public init(cardID: UUID, docID: UUID, date: Date, rating: Int, seconds: Double,
+                kind: ReviewKind, confidence: Confidence? = nil) {
+        self.init(cardID: cardID, docID: docID, date: date, rating: rating, seconds: seconds,
+                  cram: kind.affectsSchedule ? nil : true,
+                  kind: kind == .review || kind == .cram ? nil : kind, confidence: confidence)
+    }
+
+    /// 예전 기록(kind 없음)도 포함해서 이 기록의 종류
+    public var effectiveKind: ReviewKind { kind ?? (cram == true ? .cram : .review) }
 }
 
 public struct SourceFile: Codable, Equatable, Sendable {

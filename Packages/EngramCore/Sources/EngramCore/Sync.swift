@@ -47,7 +47,9 @@ public struct DayCounters: Codable, Equatable, Sendable {
 
 /// 기기 하나가 동기화 폴더에 쓰는 파일
 public struct DeviceFile: Codable, Equatable, Sendable {
-    public static let currentFormat = 1
+    /// 1: v0.8. 2: v0.9 — 라이브러리의 복습 기록을 `history`(카드별로 묶은 기록)로 적는다.
+    /// 예전 앱은 새 형식 파일을 건너뛴다. 읽으면 기록이 빈 것으로 보이기 때문이다.
+    public static let currentFormat = 2
 
     public var format: Int
     public var deviceID: String
@@ -234,7 +236,7 @@ public enum SyncMerge {
     /// 이 기기 라이브러리와 다른 기기 파일들을 합친다.
     /// local 은 방금 저장한 상태여야 한다 (먼저 ledger.observe 로 이 기기의 변화를 적어 둔다).
     public static func merge(local: LibrarySnapshot, ledger: SyncLedger, remotes: [DeviceFile],
-                             reviewLogLimit: Int = 15_000) -> SyncMergeResult {
+                             reviewLogLimit: Int? = nil) -> SyncMergeResult {
         var ledger = ledger
         let others = remotes.filter { $0.deviceID != ledger.deviceID && $0.format <= DeviceFile.currentFormat }
             .sorted { $0.deviceID < $1.deviceID }
@@ -315,7 +317,8 @@ public enum SyncMerge {
             }
         }
         log.sort { $0.date < $1.date }
-        if log.count > reviewLogLimit { log.removeFirst(log.count - reviewLogLimit) }
+        // 기록은 지우지 않는다 (형식 3). 테스트에서만 한도를 줄 수 있다.
+        if let limit = reviewLogLimit, log.count > limit { log.removeFirst(log.count - limit) }
 
         // 하루 기록: 이 기기 몫 = 지금 값 - 지난번에 받은 다른 기기 몫. 다른 기기 몫을 새로 받아 더한다.
         let current = DayCounters(reviews: local.activity, newCards: local.newIntroduced ?? [:],

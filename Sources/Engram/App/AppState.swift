@@ -22,6 +22,8 @@ struct ReviewRequest: Identifiable, Equatable {
     var cardIDs: [UUID]?
     /// 몰아보기 — 풀어도 복습 일정은 바뀌지 않는다
     var cram: Bool = false
+    /// 읽기 전에 먼저 떠올려 보기 — 몰아보기처럼 일정은 그대로, 기록에는 '먼저 떠올리기'로 남는다
+    var pretest: Bool = false
     /// 몇 분만 할지 (nil = 끝까지)
     var minutes: Int? = nil
     /// 끝나면 돌아갈 문서
@@ -458,10 +460,11 @@ final class AppState: ObservableObject {
     }
 
     /// 일정과 상관없이 카드를 풀어 본다 (시험 대비, 그날 틀린 카드 다시 보기 등)
-    func startCram(cardIDs: [UUID], title: String, returnTo: UUID? = nil) {
+    func startCram(cardIDs: [UUID], title: String, returnTo: UUID? = nil, pretest: Bool = false) {
         guard !cardIDs.isEmpty else { return }
         saveAll()
-        review = ReviewRequest(title: title, docID: nil, cardIDs: cardIDs, cram: true, returnTo: returnTo)
+        review = ReviewRequest(title: title, docID: nil, cardIDs: cardIDs, cram: true, pretest: pretest,
+                               returnTo: returnTo)
         selection = .review
     }
 

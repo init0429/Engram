@@ -19,7 +19,6 @@ public final class Store: ObservableObject {
     /// 튜토리얼 연습 문서들
     private(set) var practiceIDs: Set<UUID> = []
 
-    public static let reviewLogLimit = 15_000
     /// "yyyy-MM-dd" → 그날 복습한 카드 수
     @Published public private(set) var activity: [String: Int] = [:]
     /// "yyyy-MM-dd" → 그날 처음 시작한 새 카드 수 (하루 한도용)
@@ -529,16 +528,15 @@ public final class Store: ObservableObject {
     }
 
     /// 카드를 한 장 풀었다. 연습 문서 카드는 기록하지 않는다. 남긴 기록을 돌려준다 (되돌리기용).
+    /// 기록은 지우지 않는다 — 내 기록으로 FSRS 를 맞출 때 카드마다 처음부터의 기록이 필요하다.
     @discardableResult
-    public func logReview(_ card: Card, rating: Rating, seconds: Double, cram: Bool, at date: Date = Date()) -> ReviewEvent? {
+    public func logReview(_ card: Card, rating: Rating, seconds: Double, kind: ReviewKind,
+                          confidence: Confidence? = nil, at date: Date = Date()) -> ReviewEvent? {
         guard !isPractice(card.docID) else { return nil }
         let event = ReviewEvent(cardID: card.id, docID: card.docID, date: date, rating: rating.rawValue,
-                                seconds: seconds, cram: cram ? true : nil)
+                                seconds: seconds, kind: kind, confidence: confidence)
         activity[Store.dayKey(date), default: 0] += 1
         reviewLog.append(event)
-        if reviewLog.count > Store.reviewLogLimit {
-            reviewLog.removeFirst(reviewLog.count - Store.reviewLogLimit)
-        }
         scheduleSave()
         return event
     }

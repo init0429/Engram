@@ -237,7 +237,7 @@ public struct ReviewStyle: Equatable, Sendable {
 }
 
 /// 정답을 보기 전에 고르는 확신도
-public enum Confidence: Int, Sendable {
+public enum Confidence: Int, Codable, Sendable, CaseIterable {
     case sure = 1, maybe, unsure
 
     public var label: String {

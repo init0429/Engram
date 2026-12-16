@@ -201,7 +201,7 @@ struct PadReviewView: View {
         updated.srs = Scheduler.next(card, rating, now: now)
         store.updateCard(updated)
         if wasNew { store.logNewIntroduced(docID: card.docID, at: now) }
-        store.logReview(card, rating: rating, seconds: min(now.timeIntervalSince(shownAt), 300), cram: false, at: now)
+        store.logReview(card, rating: rating, seconds: min(now.timeIntervalSince(shownAt), 300), kind: .review, at: now)
         reviewed += 1
         queue.removeFirst()
         // 몇 분 뒤 다시 나올 카드는 이번 복습 안에서 조금 뒤에 한 번 더
