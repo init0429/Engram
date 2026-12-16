@@ -1,0 +1,394 @@
+import AppKit
+import SwiftUI
+import UserNotifications
+
+/// ⌘, 설정 창
+struct SettingsView: View {
+    @ObservedObject private var study = StudySettings.shared
+    @ObservedObject private var pen = PenSettings.shared
+    /// 다른 화면에서 특정 탭으로 열 수 있게 (AppState.openSettings(tab:))
+    @AppStorage("settingsTab") private var tab = "study"
+    @State private var notificationStatus: UNAuthorizationStatus?
+
+    var body: some View {
+        TabView(selection: $tab) {
+            studyTab
+                .tabItem { Label("복습", systemImage: "rectangle.stack") }
+                .tag("study")
+            subjectsTab
+                .tabItem { Label("과목", systemImage: "graduationcap") }
+                .tag("subjects")
+            planTab
+                .tabItem { Label("계획", systemImage: "calendar.badge.clock") }
+                .tag("plan")
+            writingTab
+                .tabItem { Label("필기", systemImage: "pencil.tip") }
+                .tag("writing")
+            filesTab
+                .tabItem { Label("파일", systemImage: "doc.on.doc") }
+                .tag("files")
+            dataTab
+                .tabItem { Label("데이터", systemImage: "externaldrive") }
+                .tag("data")
+        }
+        .frame(width: 540, height: 560)
+        .padding(.vertical, 8)
+    }
+
+    // MARK: 복습
+
+    private var studyTab: some View {
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("목표 기억률")
+                        Spacer()
+                        Text(verbatim: "\(Int((study.retention * 100).rounded()))%")
+                            .font(.body.monospacedDigit().weight(.semibold))
+                    }
+                    Slider(value: $study.retention, in: 0.80...0.95, step: 0.01) {
+                        EmptyView()
+                    } minimumValueLabel: {
+                        Text("80%").font(.caption)
+                    } maximumValueLabel: {
+                        Text("95%").font(.caption)
+                    }
+                    Text(retentionHint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } footer: {
+                Text("카드가 다시 나왔을 때 기억하고 있을 확률이에요. 높일수록 복습이 잦아져요.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Stepper(value: $study.dailyGoal, in: 0...500, step: 5) {
+                    HStack {
+                        Text("하루 복습 목표")
+                        Spacer()
+                        Text(study.dailyGoal == 0 ? "없음" : "\(study.dailyGoal)장")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                Text("홈에 오늘 얼마나 했는지 보이고, 공부 기록 달력의 색이 이 목표를 기준으로 칠해져요.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Stepper(value: $study.newPerDay, in: 0...200, step: 5) {
+                    HStack {
+                        Text("하루 새 카드")
+                        Spacer()
+                        Text(study.newPerDay == 0 ? "제한 없음" : "\(study.newPerDay)장")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                Text("새 카드가 한꺼번에 많이 들어오면 며칠 뒤 복습이 확 늘어나요. 하루에 시작할 개수를 정해 두면 남은 카드는 다음 날로 넘어가요.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Picker("카드 순서", selection: $study.reviewOrder) {
+                    ForEach(ReviewOrder.allCases) { o in Text(o.label).tag(o) }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("과목을 정하지 않은 문서")
+            } footer: {
+                Text(study.reviewOrder == .document
+                     ? "문서마다 첫 페이지부터, 페이지 안에서는 위에서 아래로 카드를 내요. 문서는 사이드바 순서를 따라요."
+                     : "기한이 지난 카드를 먼저 섞어서 내고, 새 카드는 복습 3장마다 1장씩 끼워요.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("복습할 때 답을 직접 써 보기", isOn: $study.typeAnswers)
+                Toggle("두 버튼으로 평가하기 (다시 / 알았어요)", isOn: $study.twoButtons)
+                Toggle("가리기 모드에서 떠올렸는지 기록하기", isOn: $study.recallFeedback)
+                Toggle("한 줄 정리를 쓸 때 페이지 덮기", isOn: $study.coverWhileSummarizing)
+                Toggle("공부 도움말 보이기", isOn: $study.coaching)
+            } header: {
+                Text("떠올리기")
+            } footer: {
+                Text("답을 써 보면 속으로만 떠올릴 때보다 오래 남고, 보면서 정리하면 아는 느낌만 들기 쉬워요. 두 버튼으로 해도 일정은 잘 잡혀요. 도움말은 빈칸이 너무 길거나 한 페이지를 너무 많이 칠했을 때 알려 줘요.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    // MARK: 과목
+
+    private var subjectsTab: some View {
+        Form {
+            Section {
+                Text("문서마다 과목을 정하면 그 과목에서 효과가 확인된 방법으로 복습해요. 사이드바에서 문서를 오른쪽 클릭하거나, 문서의 정리 패널, 폴더 고치기에서 정할 수 있어요. 과목을 안 정한 문서는 지금까지처럼 떠올리기 → 정답 → 평가로 풀어요.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(StudySubject.allCases) { s in
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(s.examples)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        ForEach(Array(s.steps.enumerated()), id: \.offset) { i, step in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text("\(i + 1)")
+                                    .font(.caption.weight(.bold).monospacedDigit())
+                                    .foregroundStyle(.white)
+                                    .frame(width: 18, height: 18)
+                                    .background(Circle().fill(s.color))
+                                Text(step)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        Label("순서: \(s.order.label)", systemImage: "arrow.up.arrow.down")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Text(s.evidence)
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 2)
+                } header: {
+                    Label(s.label, systemImage: s.symbol)
+                        .foregroundStyle(s.color)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    // MARK: 계획
+
+    private var planTab: some View {
+        Form {
+            Section {
+                Toggle("정한 시간에 알림 받기", isOn: Binding(
+                    get: { study.reminderOn },
+                    set: { on in
+                        study.reminderOn = on
+                        if on { Reminder.requestPermission { _ in refreshNotificationStatus() } }
+                    }
+                ))
+                DatePicker("시간", selection: timeBinding, displayedComponents: .hourAndMinute)
+                    .disabled(!study.reminderOn)
+                LabeledContent("요일") {
+                    HStack(spacing: 4) {
+                        ForEach(StudySettings.weekOrder, id: \.self) { day in
+                            let on = study.reminderDays.contains(day)
+                            Button {
+                                toggleDay(day)
+                            } label: {
+                                Text(StudySettings.dayName(day))
+                                    .font(.callout.weight(.semibold))
+                                    .frame(width: 30, height: 26)
+                                    .background(RoundedRectangle(cornerRadius: 7)
+                                        .fill(on ? Color.accentColor : Color.primary.opacity(0.06)))
+                                    .foregroundStyle(on ? Color.white : Color.primary)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .disabled(!study.reminderOn)
+                TextField("어디서", text: $study.studyPlace, prompt: Text("예: 내 책상, 학교 도서관"))
+                    .disabled(!study.reminderOn)
+            } header: {
+                Text("공부 계획")
+            } footer: {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let sentence = study.planSentence {
+                        Text("“\(sentence)”")
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(.primary)
+                    }
+                    Text("언제, 어디서 할지 미리 정해 두면 실제로 하게 될 가능성이 꽤 높아져요 (Gollwitzer & Sheeran, 2006). 홈에도 이 계획이 보여요.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !Reminder.available {
+                        Text("알림은 Engram.app으로 실행했을 때만 보낼 수 있어요.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    } else if study.reminderOn && notificationStatus == .denied {
+                        HStack {
+                            Text("macOS에서 Engram 알림이 꺼져 있어요.")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                            Button("시스템 설정 열기") { Reminder.openSystemSettings() }
+                                .controlSize(.small)
+                        }
+                    }
+                }
+            }
+
+            Section {
+                LabeledContent("연속 기록") {
+                    Text("복습이나 떠올리기를 한 날을 세요. 일주일에 하루는 쉬어도 이어져요.")
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                }
+            } footer: {
+                Text("하루 빠진 건 습관이 자리 잡는 데 거의 영향이 없어요 (Lally 외, 2010). 기록이 끊겨서 그만두는 일이 없도록 하루는 봐줘요.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear(perform: refreshNotificationStatus)
+    }
+
+    private var timeBinding: Binding<Date> {
+        Binding(
+            get: {
+                Calendar.current.date(bySettingHour: study.reminderMinutes / 60, minute: study.reminderMinutes % 60,
+                                      second: 0, of: Date()) ?? Date()
+            },
+            set: { date in
+                let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+                study.reminderMinutes = (c.hour ?? 21) * 60 + (c.minute ?? 0)
+            }
+        )
+    }
+
+    private func toggleDay(_ day: Int) {
+        if study.reminderDays.contains(day) {
+            study.reminderDays.remove(day)
+        } else {
+            study.reminderDays.insert(day)
+        }
+    }
+
+    private func refreshNotificationStatus() {
+        Reminder.status { notificationStatus = $0 }
+    }
+
+    private var retentionHint: String {
+        // 같은 안정도에서 간격은 (R^(-2) - 1) 에 비례 — 90% 기준 상대 비교
+        let base = pow(0.9, -2.0) - 1
+        let cur = pow(study.retention, -2.0) - 1
+        let ratio = cur / base
+        if abs(ratio - 1) < 0.05 { return "기본값이에요. 대부분 이 정도면 충분해요." }
+        if ratio < 1 {
+            return String(format: "복습 간격이 기본값(90%%)의 %.1f배로 짧아져요. 시험이 얼마 안 남았을 때 써 보세요.", ratio)
+        }
+        return String(format: "복습 간격이 기본값(90%%)의 %.1f배로 길어져요. 복습은 줄지만 더 자주 까먹게 돼요.", ratio)
+    }
+
+    // MARK: 필기
+
+    private var writingTab: some View {
+        Form {
+            Section {
+                Toggle("태블릿 펜으로 그으면 바로 필기", isOn: $pen.stylusAutoPen)
+            } footer: {
+                Text("선택 도구일 때도 태블릿 펜으로 바로 쓸 수 있어요. 펜 뒤쪽으로 문지르면 지워져요.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    // MARK: 파일
+
+    private var filesTab: some View {
+        Form {
+            Section {
+                ForEach(ImportKind.allCases, id: \.self) { kind in
+                    LabeledContent {
+                        Text(extensionSummary(kind))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
+                    } label: {
+                        Label(kind.label, systemImage: kind.symbol)
+                    }
+                }
+            } header: {
+                Text("열 수 있는 파일")
+            } footer: {
+                Text("PDF가 아닌 파일은 공부용 PDF로 바꿔서 열어요. 원본은 그대로 두고, 필기는 바꾼 PDF에 저장돼요.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("사진에서 글자 인식하기", isOn: $study.recognizeText)
+            } footer: {
+                Text("사진 속 글자를 읽어 두면 형광펜과 검색을 쓸 수 있어요. 사진이 많으면 가져오는 데 조금 걸려요.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                if External.libreOffice != nil {
+                    Label("설치되어 있어요", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                } else {
+                    Text("PPT, 엑셀, 한글(HWP) 파일을 열려면 LibreOffice가 필요해요. 무료예요. 설치하면 Word 파일도 원본 모양에 더 가깝게 열려요.")
+                        .font(.callout)
+                    Link("LibreOffice 받기", destination: ImportError.libreOfficeDownload)
+                }
+            } header: {
+                Text("LibreOffice")
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func extensionSummary(_ kind: ImportKind) -> String {
+        let shown = kind.extensions.prefix(6).joined(separator: ", ")
+        return kind.extensions.count > 6 ? "\(shown) 등" : shown
+    }
+
+    // MARK: 데이터
+
+    private var dataTab: some View {
+        Form {
+            Section {
+                LabeledContent("필기") {
+                    Text("PDF 파일 안에 저장").foregroundStyle(.secondary)
+                }
+                LabeledContent("가져온 문서") {
+                    Text("PDF로 바꾼 파일은 Engram 폴더 안 Documents에").foregroundStyle(.secondary)
+                }
+                LabeledContent("카드와 기록") {
+                    Text("~/Library/Application Support/Engram").foregroundStyle(.secondary)
+                }
+                HStack {
+                    Spacer()
+                    Button("데이터 폴더 열기") {
+                        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                            .appendingPathComponent("Engram", isDirectory: true)
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
+            Section {
+                HStack {
+                    Text("튜토리얼")
+                    Spacer()
+                    Button("다시 하기") { AppState.shared.startTutorial() }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}

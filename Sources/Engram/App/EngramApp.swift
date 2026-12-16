@@ -1,0 +1,78 @@
+import AppKit
+import SwiftUI
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        // 공부 계획 알림을 설정과 맞춰 둔다
+        Reminder.reschedule()
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        AppState.shared.open(urls: urls)
+    }
+
+    func applicationWillResignActive(_ notification: Notification) {
+        AppState.shared.saveAll()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        AppState.shared.saveAll()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+@main
+struct EngramApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @StateObject private var app = AppState.shared
+    @StateObject private var store = Store.shared
+
+    var body: some Scene {
+        Window("Engram", id: "main") {
+            ContentView()
+                .environmentObject(app)
+                .environmentObject(store)
+                .frame(minWidth: 960, minHeight: 620)
+        }
+        .defaultSize(width: 1360, height: 860)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("파일 열기…") { AppState.shared.presentOpenPanel() }
+                    .keyboardShortcut("o")
+            }
+            CommandGroup(replacing: .help) {
+                Button("튜토리얼 다시 하기") { AppState.shared.startTutorial() }
+            }
+            CommandMenu("공부") {
+                Button("복습 시작") { AppState.shared.startReview() }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                Button("10분만 복습") { AppState.shared.startReview(minutes: 10) }
+                Button("홈") { AppState.shared.selection = .home }
+                    .keyboardShortcut("0", modifiers: .command)
+                Button("카드 보관함") { AppState.shared.selection = .cards }
+                    .keyboardShortcut("l", modifiers: [.command, .shift])
+                Button("전체 검색") { AppState.shared.selection = .search }
+                    .keyboardShortcut("f", modifiers: [.command, .shift])
+                Button("새 폴더…") { AppState.shared.newFolder() }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                Button("명령 팔레트…") { AppState.shared.showPalette = true }
+                    .keyboardShortcut("k", modifiers: .command)
+                Divider()
+                Button("모든 카드 내보내기 (Anki CSV)…") { AppState.shared.exportCards() }
+                Divider()
+                Text("도구: V 선택, H 형광펜, P 펜, E 지우개, O 가리개, Q 질문")
+                Text("형광펜 색: 1 핵심, 2 정의, 3 예시, 4 모르겠음")
+                Text("펜: 1~6 색, [ ] 굵기, M 마커")
+                Text("R 가리기 모드, Esc 선택 도구")
+                Text("복습: Space 정답, 1~4 평가, ⌘Z 평가 되돌리기")
+            }
+        }
+
+        Settings {
+            SettingsView()
+        }
+    }
+}

@@ -1,0 +1,131 @@
+import Foundation
+import SwiftUI
+
+/// 공부 방식 설정. 앱을 다시 켜도 유지된다.
+final class StudySettings: ObservableObject {
+    static let shared = StudySettings()
+
+    /// 이만큼 잊으면 '자꾸 잊는 카드'로 표시
+    static let leechThreshold = 4
+
+    private let defaults = UserDefaults.standard
+
+    // MARK: 복습
+
+    /// 목표 기억률 — 카드가 다시 나올 때 떠올릴 확률. 높을수록 자주 나온다.
+    @Published var retention: Double { didSet { defaults.set(retention, forKey: "study.retention") } }
+    /// 하루에 새로 시작할 카드 수 (0 = 제한 없음) — 복습이 눈덩이처럼 불어나지 않게
+    @Published var newPerDay: Int { didSet { defaults.set(newPerDay, forKey: "study.newPerDay") } }
+    /// 하루 복습 목표 (장, 0 = 목표 없음) — 공부 기록 달력의 색이 목표 기준으로 칠해진다
+    @Published var dailyGoal: Int { didSet { defaults.set(dailyGoal, forKey: "study.dailyGoal") } }
+    /// 사진을 가져올 때 글자를 인식해 형광펜·검색이 되게 할지
+    @Published var recognizeText: Bool { didSet { defaults.set(recognizeText, forKey: "import.ocr") } }
+
+    // MARK: 떠올리기 방식
+
+    /// 복습할 때 답을 직접 써 본다 — 속으로만 떠올릴 때보다 오래 남는다
+    @Published var typeAnswers: Bool { didSet { defaults.set(typeAnswers, forKey: "study.typeAnswers") } }
+    /// 평가를 두 버튼(다시 / 알았어요)으로
+    @Published var twoButtons: Bool { didSet { defaults.set(twoButtons, forKey: "study.twoButtons") } }
+    /// 가리기 모드에서 확인한 결과를 복습 일정과 공부 기록에 넣는다
+    @Published var recallFeedback: Bool { didSet { defaults.set(recallFeedback, forKey: "study.recallFeedback") } }
+    /// '내 말로 한 줄'을 처음 쓸 때 페이지를 덮는다
+    @Published var coverWhileSummarizing: Bool { didSet { defaults.set(coverWhileSummarizing, forKey: "study.coverSummary") } }
+    /// 빈칸이 너무 길거나 너무 많이 칠했을 때 알려 준다
+    @Published var coaching: Bool { didSet { defaults.set(coaching, forKey: "study.coaching") } }
+    /// 과목을 정하지 않은 문서의 복습 순서 (섞어서 / 문서 위에서부터)
+    @Published var reviewOrder: ReviewOrder { didSet { defaults.set(reviewOrder.rawValue, forKey: "study.reviewOrder") } }
+    /// 외국어 질문 카드를 뒤집어서 (뜻 보고 낱말 떠올리기)
+    @Published var languageReverse: Bool { didSet { defaults.set(languageReverse, forKey: "study.languageReverse") } }
+
+    // MARK: 공부 계획 (언제, 어디서)
+
+    @Published var reminderOn: Bool {
+        didSet {
+            defaults.set(reminderOn, forKey: "plan.reminder")
+            Reminder.reschedule()
+        }
+    }
+    /// 자정부터 몇 분째인지 (21:00 = 1260)
+    @Published var reminderMinutes: Int {
+        didSet {
+            defaults.set(reminderMinutes, forKey: "plan.minutes")
+            Reminder.reschedule()
+        }
+    }
+    /// 요일 (1 = 일요일 … 7 = 토요일)
+    @Published var reminderDays: Set<Int> {
+        didSet {
+            defaults.set(Array(reminderDays).sorted(), forKey: "plan.days")
+            Reminder.reschedule()
+        }
+    }
+    /// 어디서 공부할지
+    @Published var studyPlace: String {
+        didSet {
+            defaults.set(studyPlace, forKey: "plan.place")
+            Reminder.reschedule()
+        }
+    }
+
+    init() {
+        let d = UserDefaults.standard
+        let r = d.double(forKey: "study.retention")
+        _retention = Published(initialValue: (0.75...0.97).contains(r) ? r : 0.9)
+        _newPerDay = Published(initialValue: d.object(forKey: "study.newPerDay") as? Int ?? 20)
+        _dailyGoal = Published(initialValue: d.object(forKey: "study.dailyGoal") as? Int ?? 30)
+        _recognizeText = Published(initialValue: d.object(forKey: "import.ocr") as? Bool ?? true)
+
+        _typeAnswers = Published(initialValue: d.bool(forKey: "study.typeAnswers"))
+        _twoButtons = Published(initialValue: d.bool(forKey: "study.twoButtons"))
+        _recallFeedback = Published(initialValue: d.object(forKey: "study.recallFeedback") as? Bool ?? true)
+        _coverWhileSummarizing = Published(initialValue: d.object(forKey: "study.coverSummary") as? Bool ?? true)
+        _coaching = Published(initialValue: d.object(forKey: "study.coaching") as? Bool ?? true)
+        _reviewOrder = Published(initialValue: ReviewOrder(rawValue: d.string(forKey: "study.reviewOrder") ?? "") ?? .shuffled)
+        _languageReverse = Published(initialValue: d.bool(forKey: "study.languageReverse"))
+
+        _reminderOn = Published(initialValue: d.bool(forKey: "plan.reminder"))
+        _reminderMinutes = Published(initialValue: d.object(forKey: "plan.minutes") as? Int ?? 21 * 60)
+        let days = (d.array(forKey: "plan.days") as? [Int]) ?? [2, 3, 4, 5, 6]
+        _reminderDays = Published(initialValue: Set(days.filter { (1...7).contains($0) }))
+        _studyPlace = Published(initialValue: d.string(forKey: "plan.place") ?? "")
+    }
+
+    // MARK: 계획 문장
+
+    /// 월요일부터 보여 줄 순서
+    static let weekOrder = [2, 3, 4, 5, 6, 7, 1]
+
+    static func dayName(_ day: Int) -> String {
+        ["일", "월", "화", "수", "목", "금", "토"][(day - 1 + 7) % 7]
+    }
+
+    static func daysLabel(_ days: Set<Int>) -> String {
+        if days.count == 7 { return "매일" }
+        if days == [2, 3, 4, 5, 6] { return "평일" }
+        if days == [1, 7] { return "주말" }
+        return weekOrder.filter { days.contains($0) }.map(dayName).joined(separator: "·")
+    }
+
+    var timeLabel: String {
+        let date = Calendar.current.date(bySettingHour: reminderMinutes / 60, minute: reminderMinutes % 60,
+                                         second: 0, of: Date()) ?? Date()
+        return date.formatted(date: .omitted, time: .shortened)
+    }
+
+    private var place: String { studyPlace.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// 홈에 보이는 짧은 계획: "평일 오후 9:00, 내 책상에서" (계획이 없으면 nil)
+    var planSummary: String? {
+        guard reminderOn, !reminderDays.isEmpty else { return nil }
+        let base = "\(Self.daysLabel(reminderDays)) \(timeLabel)"
+        return place.isEmpty ? base : "\(base), \(place)에서"
+    }
+
+    /// 설정에서 보여 주는 다짐 문장: "평일 오후 9:00에 내 책상에서 공부할게요"
+    var planSentence: String? {
+        guard reminderOn, !reminderDays.isEmpty else { return nil }
+        let base = "\(Self.daysLabel(reminderDays)) \(timeLabel)에"
+        return place.isEmpty ? "\(base) 공부할게요" : "\(base) \(place)에서 공부할게요"
+    }
+}
