@@ -1302,7 +1302,8 @@ struct ReviewView: View {
     }
 
     private var correctRate: String {
-        "\(Int((Double(reviewed - forgotten) / Double(max(reviewed, 1)) * 100).rounded()))%"
+        let rate: Double = Double(reviewed - forgotten) / Double(max(reviewed, 1))
+        return percent(rate)
     }
 
     private var finished: some View {

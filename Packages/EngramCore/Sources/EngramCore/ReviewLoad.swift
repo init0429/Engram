@@ -141,7 +141,9 @@ public enum Comeback {
             days.append(n)
         }
         guard !days.isEmpty else { return nil }
-        return Int((Double(days.reduce(0, +)) / Double(days.count)).rounded())
+        let total: Int = days.reduce(0, +)
+        let mean: Double = Double(total) / Double(days.count)
+        return Int(mean.rounded())
     }
 }
 
