@@ -115,3 +115,12 @@ public struct ProblemDraft: Equatable, Sendable {
     }
 }
 
+// MARK: - 시간 글자
+
+/// 공부한 시간 (초 → '3분', '1시간 5분')
+public func formatDuration(_ seconds: Double) -> String {
+    let s = Int(seconds)
+    if s < 60 { return "\(s)초" }
+    if s < 3600 { return "\(s / 60)분" }
+    return "\(s / 3600)시간 \((s % 3600) / 60)분"
+}

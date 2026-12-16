@@ -1,13 +1,28 @@
 import EngramCore
 import EngramLibrary
+import EngramViews
 import PDFKit
 import PencilKit
 import SwiftUI
 import UIKit
 
 /// 복습: 먼저 떠올리고(펜슬로 연습장에 써 봐도 좋다), 정답을 본 다음 스스로 평가한다.
+/// 문제 카드는 번호를 고르거나 답을 써서 채점하고, 서술형은 써 본 답에 빠진 요소를, 순서 카드는 단계를 맞춘다 (맥과 같다).
 /// 일정은 맥과 같은 FSRS-6 이고, 기록은 iCloud 로 맥과 합쳐진다. 펜슬 두 번 톡 = 정답 보기.
 struct PadReviewView: View {
+    enum Mode: Hashable {
+        /// 오늘 복습할 카드
+        case due
+        /// 두 번 이상 틀린 문제 다시 풀기 (일정은 그대로)
+        case mistakes
+        /// 고른 카드만 몰아서 다시 풀기 (공부 기록 달력에서, 일정은 그대로)
+        case cards([UUID], String)
+    }
+
+    var mode: Mode = .due
+    /// 이 카드들만 (iPhone 오늘 화면의 10분 복습 등). nil 이면 모드대로.
+    var limit: Int? = nil
+
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var settings: StudySettings
 
@@ -19,8 +34,15 @@ struct PadReviewView: View {
     @State private var started = false
     /// 그려서 떠올리는 중인 카드
     @State private var sketching: Card?
+    // 문제·서술형·순서
+    @State private var chosen: Set<Int> = []
+    @State private var typed = ""
+    @State private var problemResult: Bool?
+    @State private var mistake: MistakeReason?
+    @State private var parsons: [String] = []
 
     private var current: Card? { queue.first.flatMap { store.card(id: $0) } }
+    private var cram: Bool { mode != .due }
 
     var body: some View {
         Group {
@@ -30,7 +52,7 @@ struct PadReviewView: View {
                 done
             }
         }
-        .navigationTitle("복습")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if !started { rebuild() } }
         .fullScreenCover(item: $sketching) { card in
@@ -41,12 +63,32 @@ struct PadReviewView: View {
         }
     }
 
+    private var title: String {
+        switch mode {
+        case .due: return "복습"
+        case .mistakes: return "틀린 문제 다시 풀기"
+        case .cards(_, let t): return t
+        }
+    }
+
     private func rebuild() {
         started = true
-        let due = store.dueCards()
-        let ordered = ReviewQueue.build(due, subject: { store.activeSubject(ofDoc: $0) }, order: settings.reviewOrder,
-                                        rank: ReviewQueue.documentRank(store))
-        queue = ordered.map(\.id)
+        reviewed = 0
+        var cards: [Card]
+        switch mode {
+        case .due:
+            let due = store.dueCards()
+            cards = ReviewQueue.build(due, subject: { store.activeSubject(ofDoc: $0) }, order: settings.reviewOrder,
+                                      rank: ReviewQueue.documentRank(store))
+        case .mistakes:
+            // 같은 유형이 이어지지 않게 섞는다 (섞어서 연습)
+            cards = Interleave.order(ProblemReview.repeatedMisses(cards: store.realCards, log: store.reviewLog),
+                                     key: ProblemReview.topicKey)
+        case .cards(let ids, _):
+            cards = ids.compactMap { store.card(id: $0) }
+        }
+        if let limit { cards = Array(cards.prefix(limit)) }
+        queue = cards.map(\.id)
         next()
     }
 
@@ -54,15 +96,28 @@ struct PadReviewView: View {
         revealed = false
         drawing = PKDrawing()
         shownAt = Date()
+        chosen = []
+        typed = ""
+        problemResult = nil
+        mistake = nil
+        if let card = current, card.variant == .sequence, let steps = card.steps {
+            parsons = ParsonsBoard.shuffled(steps)
+        } else {
+            parsons = []
+        }
     }
 
     // MARK: 화면
 
     private var done: some View {
         ContentUnavailableView {
-            Label(reviewed > 0 ? "오늘 복습을 마쳤어요" : "지금 복습할 카드가 없어요", systemImage: "checkmark.circle")
+            Label(doneTitle, systemImage: "checkmark.circle")
         } description: {
-            if let next = store.nextDue {
+            if mode == .mistakes {
+                Text(reviewed > 0 ? "틀린 문제는 일정에 따라 다시 나와요." : "두 번 이상 틀린 문제가 생기면 여기 모여요.")
+            } else if case .cards = mode {
+                Text("몰아서 푼 것은 복습 일정을 바꾸지 않아요.")
+            } else if let next = store.nextDue {
                 Text("다음 복습: \(Scheduler.label(from: Date(), to: next)) 뒤")
             } else {
                 Text("문서를 열고 Apple Pencil로 핵심이나 정의를 칠하면 빈칸 카드가 생겨요.")
@@ -70,6 +125,18 @@ struct PadReviewView: View {
         } actions: {
             Button("다시 확인") { rebuild() }
         }
+    }
+
+    private var doneTitle: String {
+        if mode == .mistakes { return reviewed > 0 ? "틀린 문제를 다 풀었어요" : "다시 풀 문제가 없어요" }
+        if case .cards = mode { return "다 풀었어요" }
+        return reviewed > 0 ? "오늘 복습을 마쳤어요" : "지금 복습할 카드가 없어요"
+    }
+
+    /// 연습장 대신 입력을 받는 카드 (번호·단답·서술형·순서)
+    private func usesInput(_ card: Card) -> Bool {
+        if let spec = card.problem { return spec.answerKind != .selfCheck }
+        return card.variant == .essay || card.variant == .sequence
     }
 
     private func session(_ card: Card) -> some View {
@@ -90,6 +157,7 @@ struct PadReviewView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     front(card)
+                    input(card)
                     if revealed { back(card) }
                 }
                 .frame(maxWidth: 720, alignment: .leading)
@@ -97,17 +165,19 @@ struct PadReviewView: View {
                 .frame(maxWidth: .infinity)
             }
 
-            ScratchPad(drawing: $drawing, onDoubleTap: { if !revealed { reveal() } })
-                .frame(height: revealed ? 120 : 220)
-                .background(Color(uiColor: .secondarySystemBackground))
-                .overlay(alignment: .topLeading) {
-                    Text(drawing.strokes.isEmpty ? "연습장 — 펜슬로 답을 써 보세요 (펜슬 두 번 톡: 정답 보기)" : "")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .padding(10)
-                        .allowsHitTesting(false)
-                }
-                .animation(.easeOut(duration: 0.2), value: revealed)
+            if !usesInput(card) {
+                ScratchPad(drawing: $drawing, onDoubleTap: { if !revealed { reveal() } })
+                    .frame(height: revealed ? 120 : 220)
+                    .background(Color(uiColor: .secondarySystemBackground))
+                    .overlay(alignment: .topLeading) {
+                        Text(drawing.strokes.isEmpty ? "연습장 — 펜슬로 답을 써 보세요 (펜슬 두 번 톡: 정답 보기)" : "")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .padding(10)
+                            .allowsHitTesting(false)
+                    }
+                    .animation(.easeOut(duration: 0.2), value: revealed)
+            }
 
             controls(card)
                 .padding(16)
@@ -117,14 +187,7 @@ struct PadReviewView: View {
     @ViewBuilder
     private func front(_ card: Card) -> some View {
         if card.problem != nil {
-            // 문제 카드: 문제 영역을 가리지 않고 보여 준다. 채점은 맥처럼 번호를 고르지 않고 스스로 한다 (v0.12 에서 맥과 같게).
-            VStack(alignment: .leading, spacing: 6) {
-                Label("문제", systemImage: CardVariant.problem.symbol)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.teal)
-                PageSnippet(card: card, masked: false, tight: true)
-                    .frame(maxHeight: 420)
-            }
+            ProblemFace(card: card)
         } else {
             plainFront(card)
         }
@@ -145,6 +208,49 @@ struct PadReviewView: View {
             if !revealed, SketchRegion.canSketch(card) {
                 sketchPrompt(card)
             }
+        }
+    }
+
+    /// 문제 번호·단답, 서술형 답, 순서 맞추기 (펜슬로 쓰면 글자로 바뀐다)
+    @ViewBuilder
+    private func input(_ card: Card) -> some View {
+        if let spec = card.problem {
+            switch spec.answerKind {
+            case .choice where !revealed:
+                VStack(alignment: .leading, spacing: 8) {
+                    ChoicePad(options: spec.options, multiple: (spec.choices ?? []).count > 1, chosen: $chosen,
+                              shortcuts: false)
+                    if (spec.choices ?? []).count > 1 {
+                        Text("정답이 \((spec.choices ?? []).count)개예요. 모두 고르세요.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            case .short where !revealed:
+                TextField("답을 써 보세요", text: $typed)
+                    .font(.title3)
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color(uiColor: .secondarySystemBackground)))
+                    .onSubmit(grade)
+            case .selfCheck where !revealed:
+                Label("연습장이나 종이에 끝까지 풀어 보세요. 다 풀면 정답과 풀이를 보고 스스로 채점해요.",
+                      systemImage: "pencil.and.outline")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            default:
+                EmptyView()
+            }
+        } else if card.variant == .essay {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("핵심 요소를 넣어 답을 써 보세요").font(.caption).foregroundStyle(.secondary)
+                TextEditor(text: $typed)
+                    .frame(minHeight: 140)
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color(uiColor: .secondarySystemBackground)))
+                    .disabled(revealed)
+            }
+        } else if card.variant == .sequence, let steps = card.steps {
+            ParsonsBoard(lines: $parsons, solution: steps, locked: revealed, monospaced: false)
         }
     }
 
@@ -180,18 +286,22 @@ struct PadReviewView: View {
     private func back(_ card: Card) -> some View {
         Divider()
         if let spec = card.problem {
-            Text("정답: \(spec.answerKind == .selfCheck ? card.answer : spec.answerText)").font(.title3.weight(.semibold))
-            if let page = spec.solutionPage, let rect = spec.solutionRect {
-                PageSnippet(card: card, masked: false, pageIndex: page, rect: rect, tight: true)
-                    .frame(maxHeight: 300)
+            ProblemResultView(card: card, spec: spec, correct: problemResult, typed: typed, chosen: $chosen)
+            if problemResult != true {
+                MistakePicker(reason: $mistake)
             }
         } else {
             plainBack(card)
         }
+        if card.variant == .essay {
+            RubricCheck(typed: typed, elements: card.rubric ?? [])
+        }
+        if wantsFeedback(card) {
+            AnswerFeedbackBox(question: card.prompt, answer: feedbackAnswer(card), attempt: typed)
+                .id(card.id)
+        }
         if let note = card.note, !note.isEmpty {
-            Label(note, systemImage: "text.bubble")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+            NoteBox(title: "지난번에 남긴 설명", text: note)
         }
     }
 
@@ -203,7 +313,7 @@ struct PadReviewView: View {
                 .font(.title3)
                 .lineSpacing(5)
         case .question:
-            Text(card.answer).font(.title3)
+            if card.variant != .sequence { Text(card.answer).font(.title3) }
         case .occlusion:
             EmptyView()
         }
@@ -211,6 +321,16 @@ struct PadReviewView: View {
             PageSnippet(card: card, masked: false)
                 .frame(maxHeight: 220)
         }
+    }
+
+    /// 서술형 답을 직접 써 봤을 때만 빠진 점을 짚어 준다
+    private func wantsFeedback(_ card: Card) -> Bool {
+        card.variant == .essay && typed.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
+    }
+
+    private func feedbackAnswer(_ card: Card) -> String {
+        let rubric = card.rubric ?? []
+        return rubric.isEmpty ? card.answer : card.answer + "\n채점 기준: " + rubric.joined(separator: ", ")
     }
 
     /// 정답 낱말을 문장 안에서 굵게
@@ -223,18 +343,32 @@ struct PadReviewView: View {
         return text
     }
 
+    /// 채점·순서에 따라 먼저 눌러 둘 평가 (고를 수 있다)
+    private func suggested(_ card: Card) -> Rating? {
+        if card.problem != nil, let r = problemResult { return r ? .good : .again }
+        if card.variant == .sequence, let steps = card.steps { return SequenceCheck.suggestedRating(parsons, solution: steps) }
+        if card.variant == .essay, let rubric = card.rubric, !rubric.isEmpty {
+            let matched = Rubric.matches(answer: typed, elements: rubric).filter { $0 }.count
+            return Rubric.suggestedRating(matched: matched, total: rubric.count)
+        }
+        return nil
+    }
+
     @ViewBuilder
     private func controls(_ card: Card) -> some View {
         if !revealed {
             Button {
-                reveal()
+                if card.problem != nil { grade() } else { reveal() }
             } label: {
-                Text("정답 보기").frame(maxWidth: .infinity)
+                Text(card.problem.map { $0.answerKind == .selfCheck ? "정답과 풀이 보기" : "채점하기" } ?? "정답 보기")
+                    .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
+            .disabled(card.problem?.answerKind == .choice && chosen.isEmpty)
         } else {
             let ratings: [Rating] = settings.twoButtons ? [.again, .good] : Rating.allCases
+            let hint = suggested(card)
             HStack(spacing: 10) {
                 ForEach(ratings) { r in
                     Button {
@@ -243,7 +377,8 @@ struct PadReviewView: View {
                         VStack(spacing: 2) {
                             Text(settings.twoButtons && r == .good ? "알았어요" : r.label)
                                 .font(.headline)
-                            Text(Scheduler.label(from: Date(), to: Scheduler.next(card, r).due))
+                            Text(cram ? (r == .again ? "또 틀림" : "맞힘")
+                                 : Scheduler.label(from: Date(), to: Scheduler.next(card, r).due))
                                 .font(.caption)
                         }
                         .frame(maxWidth: .infinity)
@@ -251,6 +386,7 @@ struct PadReviewView: View {
                     .buttonStyle(.bordered)
                     .tint(r.color)
                     .controlSize(.large)
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(r.color, lineWidth: hint == r ? 2 : 0))
                 }
             }
         }
@@ -258,20 +394,34 @@ struct PadReviewView: View {
 
     // MARK: 동작
 
+    private func grade() {
+        guard let card = current, let spec = card.problem else { return }
+        problemResult = spec.grade(chosen: chosen, typed: typed)
+        reveal()
+    }
+
     private func reveal() {
         revealed = true
     }
 
     private func rate(_ card: Card, _ rating: Rating) {
         let now = Date()
+        let seconds = min(now.timeIntervalSince(shownAt), 300)
+        let miss: MistakeReason? = card.problem != nil && rating == .again ? mistake : nil
+        reviewed += 1
+        queue.removeFirst()
+        if cram {
+            // 틀린 문제 다시 풀기: 일정은 그대로 두고 기록만 남긴다
+            store.logReview(card, rating: rating, seconds: seconds, kind: .cram, mistake: miss, at: now)
+            next()
+            return
+        }
         var updated = card
         let wasNew = card.srs.phase == .new
         updated.srs = Scheduler.next(card, rating, now: now)
         store.updateCard(updated)
         if wasNew { store.logNewIntroduced(docID: card.docID, at: now) }
-        store.logReview(card, rating: rating, seconds: min(now.timeIntervalSince(shownAt), 300), kind: .review, at: now)
-        reviewed += 1
-        queue.removeFirst()
+        store.logReview(card, rating: rating, seconds: seconds, kind: .review, mistake: miss, at: now)
         // 몇 분 뒤 다시 나올 카드는 이번 복습 안에서 조금 뒤에 한 번 더
         if updated.srs.due.timeIntervalSince(now) < 20 * 60 {
             queue.insert(updated.id, at: min(queue.count, 4))
@@ -400,5 +550,40 @@ struct PageSnippet: View {
             }
             cg.restoreGState()
         }
+    }
+}
+
+/// 공통 화면(문제 카드·문제 만들기)이 쓰는 쪽 영역 그림. 문서는 몇 개만 들고 있는다.
+enum PadPageImages {
+    private static var docs: [UUID: PDFDocument] = [:]
+    private static var order: [UUID] = []
+    private static let images = NSCache<NSString, UIImage>()
+
+    static func region(docID: UUID, page index: Int, rect: CGRect) -> UIImage? {
+        let key = "\(docID.uuidString)-\(index)-\(rect.minX),\(rect.minY),\(rect.width),\(rect.height)" as NSString
+        if let cached = images.object(forKey: key) { return cached }
+        guard let page = document(docID)?.page(at: index) else { return nil }
+        let area = SketchRegion.area(card: rect, page: page.bounds(for: .cropBox))
+        guard let image = PageSnippet.render(page, area: area, mask: nil) else { return nil }
+        images.setObject(image, forKey: key)
+        return image
+    }
+
+    /// 문서를 바꾸면 (다른 기기에서 받은 판) 다시 읽게 비운다
+    static func reset() {
+        docs.removeAll()
+        order.removeAll()
+        images.removeAllObjects()
+    }
+
+    private static func document(_ id: UUID) -> PDFDocument? {
+        if let d = docs[id] { return d }
+        let store = Store.shared
+        guard let rec = store.document(id), let url = store.resolvedURL(for: rec),
+              let data = CloudSync.coordinatedRead(url), let d = PDFDocument(data: data) else { return nil }
+        docs[id] = d
+        order.append(id)
+        if order.count > 4 { docs[order.removeFirst()] = nil }
+        return d
     }
 }

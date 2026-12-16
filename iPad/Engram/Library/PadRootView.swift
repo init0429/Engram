@@ -1,79 +1,96 @@
 import EngramCore
 import EngramLibrary
+import EngramViews
 import PDFKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 왼쪽: 복습 / 문서 목록. 오른쪽: 고른 화면.
+/// 왼쪽: 공부(복습·틀린 문제·공부 기록)와 폴더별 문서. 오른쪽: 고른 화면.
+/// 좁은 화면(iPhone)에서는 PadCompactRoot 가 대신 쓰인다.
 struct PadRootView: View {
+    /// 카드 후보 창 등에서 설정을 열어 달라고 할 때
+    static let openSettings = Notification.Name("EngramPadOpenSettings")
+
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var sync: CloudSync
+    @EnvironmentObject private var settings: StudySettings
 
     enum Destination: Hashable {
         case review
+        case mistakes
+        case calendar
         case document(UUID)
     }
 
     @State private var selection: Destination? = .review
     @State private var importing = false
+    @State private var importTarget: UUID?
     @State private var showSettings = false
     @State private var importError: String?
+    @State private var folderDraft: PadFolderDraft?
+    @State private var surveying = false
+    @State private var cram: PadCram?
 
-    private var documents: [DocumentRecord] {
+    private var folders: [Folder] { store.folders }
+
+    private func documents(in folder: UUID?) -> [DocumentRecord] {
         let rank = ReviewQueue.documentRank(store)
-        return store.documents.filter { !$0.practice }
+        return store.documents(inFolder: folder).filter { !$0.practice }
             .sorted { (rank[$0.id] ?? .max) < (rank[$1.id] ?? .max) }
+    }
+
+    private var mistakeCount: Int {
+        ProblemReview.repeatedMisses(cards: store.realCards, log: store.reviewLog).count
     }
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
-                Section {
+                Section("공부") {
                     NavigationLink(value: Destination.review) {
-                        Label {
-                            HStack {
-                                Text("복습")
-                                Spacer()
-                                let due = store.dueCount()
-                                if due > 0 {
-                                    Text("\(due)").foregroundStyle(.secondary).monospacedDigit()
-                                }
-                            }
-                        } icon: {
-                            Image(systemName: "rectangle.stack")
-                        }
+                        row("복습", symbol: "rectangle.stack", count: store.dueCount())
+                    }
+                    NavigationLink(value: Destination.mistakes) {
+                        row("틀린 문제", symbol: "exclamationmark.arrow.triangle.2.circlepath", count: mistakeCount)
+                    }
+                    NavigationLink(value: Destination.calendar) {
+                        row("공부 기록", symbol: "calendar", count: 0)
                     }
                 }
-                Section("문서") {
-                    if documents.isEmpty {
+                ForEach(folders) { folder in
+                    Section {
+                        docRows(documents(in: folder.id))
+                    } header: {
+                        folderHeader(folder)
+                    }
+                }
+                Section(folders.isEmpty ? "문서" : "폴더 밖 문서") {
+                    let loose = documents(in: nil)
+                    if loose.isEmpty && store.documents.filter({ !$0.practice }).isEmpty {
                         Text("오른쪽 위 + 로 PDF를 가져오세요. iCloud를 켜 두면 맥에서 연 문서도 여기 보여요.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(documents) { doc in
-                        NavigationLink(value: Destination.document(doc.id)) {
-                            PadDocRow(doc: doc, cards: store.cards(docID: doc.id).count)
-                        }
-                    }
-                    .onDelete { offsets in
-                        let docs = offsets.map { documents[$0] }
-                        for doc in docs {
-                            // 앱 안에 복사해 둔 PDF 도 치운다 (iCloud 사본은 동기화가 치운다)
-                            if !doc.path.isEmpty, doc.path.hasPrefix(Store.managedDirectory.path) {
-                                try? FileManager.default.removeItem(atPath: doc.path)
-                            }
-                            store.removeDocument(doc.id)
-                        }
-                    }
+                    docRows(loose)
                 }
             }
             .navigationTitle("Engram")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        importing = true
+                    Menu {
+                        Button {
+                            importTarget = nil
+                            importing = true
+                        } label: {
+                            Label("PDF 가져오기", systemImage: "doc.badge.plus")
+                        }
+                        Button {
+                            folderDraft = PadFolderDraft()
+                        } label: {
+                            Label("새 폴더", systemImage: "folder.badge.plus")
+                        }
                     } label: {
-                        Label("PDF 가져오기", systemImage: "plus")
+                        Label("더하기", systemImage: "plus")
                     }
                 }
                 ToolbarItem(placement: .bottomBar) {
@@ -97,8 +114,12 @@ struct PadRootView: View {
                     } else {
                         ContentUnavailableView("문서를 찾을 수 없어요", systemImage: "doc")
                     }
+                case .mistakes:
+                    PadReviewView(mode: .mistakes).id("mistakes")
+                case .calendar:
+                    PadCalendarScreen { ids, title in cram = PadCram(cardIDs: ids, title: title) }
                 case .review, nil:
-                    PadReviewView()
+                    PadReviewView().id("review")
                 }
             }
         }
@@ -108,7 +129,9 @@ struct PadRootView: View {
                 var last: UUID?
                 for url in urls {
                     do {
-                        last = try PadImporter.importPDF(url, store: store, sync: sync).id
+                        let doc = try PadImporter.importPDF(url, store: store, sync: sync)
+                        if let importTarget { store.moveDocument(doc.id, to: importTarget) }
+                        last = doc.id
                     } catch {
                         importError = error.localizedDescription
                     }
@@ -121,11 +144,215 @@ struct PadRootView: View {
         .sheet(isPresented: $showSettings) {
             PadSettingsView()
         }
+        .sheet(item: $folderDraft) { draft in
+            PadFolderSheet(draft: draft)
+        }
+        .sheet(item: $cram) { c in
+            NavigationStack {
+                PadReviewView(mode: .cards(c.cardIDs, c.title))
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("닫기") { cram = nil } }
+                    }
+            }
+        }
+        .sheet(isPresented: $surveying) {
+            ProfileSurveySheet(initial: nil) { surveying = false }
+        }
         .alert("가져오지 못했어요", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
             Button("확인", role: .cancel) {}
         } message: {
             Text(importError ?? "")
         }
+        .onAppear {
+            // 처음 켤 때 나를 알려 주는 설문 (건너뛸 수 있다)
+            if !settings.profileAsked { surveying = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Self.openSettings)) { _ in
+            showSettings = true
+        }
+    }
+
+    private func row(_ title: String, symbol: String, count: Int) -> some View {
+        Label {
+            HStack {
+                Text(title)
+                Spacer()
+                if count > 0 {
+                    Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+        } icon: {
+            Image(systemName: symbol)
+        }
+    }
+
+    @ViewBuilder
+    private func docRows(_ docs: [DocumentRecord]) -> some View {
+        ForEach(docs) { doc in
+            NavigationLink(value: Destination.document(doc.id)) {
+                PadDocRow(doc: doc, cards: store.cards(docID: doc.id).count)
+            }
+            .contextMenu {
+                if !folders.isEmpty {
+                    Menu("폴더로 옮기기") {
+                        ForEach(folders) { f in
+                            Button(f.name) { store.moveDocument(doc.id, to: f.id) }
+                        }
+                    }
+                }
+                if doc.folderID != nil {
+                    Button("폴더에서 빼기") { store.moveDocument(doc.id, to: nil) }
+                }
+                Button("지우기", role: .destructive) { delete(doc) }
+            }
+        }
+        .onDelete { offsets in
+            for doc in offsets.map({ docs[$0] }) { delete(doc) }
+        }
+    }
+
+    private func folderHeader(_ folder: Folder) -> some View {
+        HStack {
+            Text(folder.name)
+            if let dday = folder.ddayLabel {
+                Text(dday)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Color.accentColor.opacity(0.15)))
+            }
+            Spacer()
+            Menu {
+                Button("고치기") { folderDraft = PadFolderDraft(folder) }
+                Button("이 폴더로 PDF 가져오기") {
+                    importTarget = folder.id
+                    importing = true
+                }
+                Button("폴더 지우기 (문서는 남아요)", role: .destructive) { store.removeFolder(folder.id) }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+        }
+    }
+
+    private func delete(_ doc: DocumentRecord) {
+        // 앱 안에 복사해 둔 PDF 도 치운다 (iCloud 사본은 동기화가 치운다)
+        if !doc.path.isEmpty, doc.path.hasPrefix(Store.managedDirectory.path) {
+            try? FileManager.default.removeItem(atPath: doc.path)
+        }
+        if case .document(doc.id) = selection { selection = .review }
+        store.removeDocument(doc.id)
+    }
+}
+
+/// 달력에서 고른 날의 카드를 몰아서 다시 풀기
+struct PadCram: Identifiable {
+    let id = UUID()
+    let cardIDs: [UUID]
+    let title: String
+}
+
+/// 공부 기록 달력 (맥과 같은 화면)
+struct PadCalendarScreen: View {
+    let onCram: ([UUID], String) -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            ScrollView {
+                StudyCalendar(weeks: min(53, max(12, Int((geo.size.width - 60) / 16))), onCram: onCram)
+                    .padding(24)
+            }
+        }
+        .navigationTitle("공부 기록")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - 폴더
+
+struct PadFolderDraft: Identifiable {
+    let id = UUID()
+    var folderID: UUID?
+    var name = ""
+    var hasExam = false
+    var exam = Date().addingTimeInterval(14 * 86_400)
+    var subject: StudySubject?
+
+    init() {}
+
+    init(_ folder: Folder) {
+        folderID = folder.id
+        name = folder.name
+        hasExam = folder.examDate != nil
+        exam = folder.examDate ?? exam
+        subject = folder.subject.flatMap(StudySubject.init(rawValue:))
+    }
+}
+
+/// 폴더 만들기·고치기: 이름, 시험 날짜(학교 학사일정에서 찾기), 과목
+struct PadFolderSheet: View {
+    @State var draft: PadFolderDraft
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var findingExam = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("이름 (예: 생명과학 I)", text: $draft.name)
+                Section {
+                    Toggle("시험 날짜", isOn: $draft.hasExam)
+                    if draft.hasExam {
+                        DatePicker("날짜", selection: $draft.exam, displayedComponents: .date)
+                        Button("우리 학교 학사일정에서 찾기") { findingExam = true }
+                    }
+                } footer: {
+                    Text("시험 날짜를 넣으면 이 폴더 카드는 시험 1~3일 전에 한 번은 나오도록 일정을 당겨요.")
+                }
+                Section {
+                    Picker("과목", selection: $draft.subject) {
+                        Text("정하지 않음").tag(StudySubject?.none)
+                        ForEach(StudySubject.allCases) { s in
+                            Text(s.label).tag(StudySubject?.some(s))
+                        }
+                    }
+                } footer: {
+                    Text("과목을 정하면 이 폴더 문서는 그 과목에 맞는 복습 단계를 써요.")
+                }
+            }
+            .navigationTitle(draft.folderID == nil ? "새 폴더" : "폴더 고치기")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("저장") { save() }
+                        .disabled(draft.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .sheet(isPresented: $findingExam) {
+                SchoolExamSheet(mode: .pick { date in
+                    draft.exam = date
+                    draft.hasExam = true
+                })
+            }
+        }
+    }
+
+    private func save() {
+        let name = draft.name.trimmingCharacters(in: .whitespaces)
+        let exam = draft.hasExam ? draft.exam : nil
+        let id: UUID
+        if let existing = draft.folderID {
+            id = existing
+            store.updateFolder(existing) {
+                $0.name = name
+                $0.examDate = exam
+            }
+        } else {
+            id = store.addFolder(name: name, colorIndex: store.folders.count, examDate: exam).id
+        }
+        store.setSubject(draft.subject, forFolder: id)
+        dismiss()
     }
 }
 
@@ -220,10 +447,23 @@ struct PadSettingsView: View {
     @EnvironmentObject private var sync: CloudSync
     @EnvironmentObject private var settings: StudySettings
     @Environment(\.dismiss) private var dismiss
+    @State private var surveying = false
+    @State private var findingExams = false
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    if let profile = settings.profile {
+                        LabeledContent("지금 나", value: profile.summary)
+                    }
+                    Button(settings.profile == nil ? "나를 알려 주기 (설문)" : "설문 다시 하기") { surveying = true }
+                    Button("학교 시험 기간을 폴더에 넣기") { findingExams = true }
+                } header: {
+                    Text("나")
+                } footer: {
+                    Text("학년·목표에 맞춰 폴더, 하루 새 카드 수, 평가 버튼을 추천해요. 고른 것만 바꿔요.")
+                }
                 Section {
                     Toggle("iCloud로 맥과 맞추기", isOn: $sync.enabled)
                         .disabled(sync.state == .notConfigured)
@@ -237,7 +477,7 @@ struct PadSettingsView: View {
                 } header: {
                     Text("iCloud")
                 } footer: {
-                    Text("문서 목록, 필기한 PDF, 카드, 복습 기록을 같은 Apple 계정의 맥과 함께 써요. 같은 PDF를 두 기기에서 고치면 나중에 고친 쪽을 쓰고 다른 쪽은 백업해 둬요.")
+                    Text("문서 목록, 필기한 PDF, 카드, 복습 기록을 같은 Apple 계정의 맥과 함께 써요. 두 기기에서 따로 한 복습은 기록대로 합쳐요.")
                 }
                 Section("복습") {
                     VStack(alignment: .leading) {
@@ -247,6 +487,15 @@ struct PadSettingsView: View {
                     Stepper("하루 새 카드 \(settings.newPerDay == 0 ? "제한 없음" : "\(settings.newPerDay)장")",
                             value: $settings.newPerDay, in: 0...200, step: 5)
                     Toggle("두 버튼으로 평가 (다시 / 알았어요)", isOn: $settings.twoButtons)
+                    Toggle("가리기에서 떠올렸는지 묻기", isOn: $settings.recallFeedback)
+                }
+                Section {
+                    NavigationLink("AI 도우미") {
+                        AssistantSettingsTab(study: settings)
+                            .navigationTitle("AI 도우미")
+                    }
+                } footer: {
+                    Text("카드 후보 찾기와 서술형 답 짚어 주기에 써요. 기본은 기기 안 AI(또는 규칙)이고, 원하면 내 Claude API 키를 넣어요.")
                 }
             }
             .navigationTitle("설정")
@@ -254,6 +503,12 @@ struct PadSettingsView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("완료") { dismiss() }
                 }
+            }
+            .sheet(isPresented: $surveying) {
+                ProfileSurveySheet(initial: settings.profile) { surveying = false }
+            }
+            .sheet(isPresented: $findingExams) {
+                SchoolExamSheet(mode: .assign)
             }
         }
     }

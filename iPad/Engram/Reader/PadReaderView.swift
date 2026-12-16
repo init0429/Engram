@@ -1,13 +1,16 @@
 import EngramCore
 import EngramLibrary
+import EngramViews
 import PDFKit
 import SwiftUI
 import UIKit
 
-/// 문서 화면: 손가락으로 넘기고, Apple Pencil 로 글자 위를 그어 칠한다.
-/// 핵심·정의 색으로 칠하면 그 낱말이 빈칸인 카드가 생긴다. 펜슬을 두 번 톡 치면 형광펜 ↔ 지우개.
+/// 문서 화면: 손가락으로 넘기고, Apple Pencil 로 칠하고 영역을 잡는다.
+/// 도구: 형광펜(핵심·정의 색은 빈칸 카드) · 지우개 · 가리개 · 문제 · 질문. 펜슬을 두 번 톡 치면 형광펜 ↔ 지우개.
+/// 가리기 모드에서는 칠한 곳이 덮이고, 손가락으로 톡 쳐서 떠올린 다음 확인한다.
 struct PadReaderScreen: View {
     @StateObject private var model: PadReaderModel
+    @State private var coverText = ""
 
     init(doc: DocumentRecord) {
         _model = StateObject(wrappedValue: PadReaderModel(doc: doc))
@@ -30,14 +33,42 @@ struct PadReaderScreen: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("도구", selection: $model.tool) {
-                    Label("형광펜", systemImage: "highlighter").tag(PadReaderModel.Tool.highlight)
-                    Label("지우개", systemImage: "eraser").tag(PadReaderModel.Tool.eraser)
+                    ForEach(PadReaderModel.Tool.allCases) { t in
+                        Image(systemName: t.symbol).tag(t).accessibilityLabel(t.label)
+                    }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 200)
+                .frame(width: 300)
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                MarkChooser(mark: $model.mark)
+                if model.tool == .highlight { MarkChooser(mark: $model.mark) }
+                Button {
+                    model.recallMode.toggle()
+                } label: {
+                    Label("가리기", systemImage: model.recallMode ? "eye.slash.fill" : "eye.slash")
+                }
+                Menu {
+                    Button {
+                        coverText = model.currentSummary
+                        model.covering = true
+                    } label: {
+                        Label("덮고 떠올려 쓰기", systemImage: "rectangle.and.pencil.and.ellipsis")
+                    }
+                    Button {
+                        model.openSuggestions()
+                    } label: {
+                        Label("카드 후보 보기", systemImage: "text.badge.star")
+                    }
+                    if model.recallMode {
+                        Button {
+                            model.hideAll()
+                        } label: {
+                            Label("모두 다시 가리기", systemImage: "arrow.counterclockwise")
+                        }
+                    }
+                } label: {
+                    Label("더 보기", systemImage: "ellipsis.circle")
+                }
                 Button {
                     model.undoLast()
                 } label: {
@@ -56,9 +87,12 @@ struct PadReaderScreen: View {
                         .background(.regularMaterial, in: Capsule())
                         .transition(.opacity)
                 }
-                Text(model.tool == .highlight
-                     ? "펜슬로 글자 위를 그으면 칠해져요 · \(model.mark.label) 색은 \(model.mark.makesCard ? "빈칸 카드가 돼요" : "표시만 해요")"
-                     : "펜슬로 형광펜을 톡 치면 카드와 함께 지워져요")
+                if model.recallPrompt != nil {
+                    RecallPromptBar(onForgot: { model.rateRecall(.again) },
+                                    onRemembered: { model.rateRecall(.good) },
+                                    onSkip: { model.recallPrompt = nil })
+                }
+                Text(hint)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
@@ -67,8 +101,86 @@ struct PadReaderScreen: View {
             }
             .padding(.bottom, 16)
             .animation(.easeOut(duration: 0.15), value: model.toast)
+            .animation(.easeOut(duration: 0.15), value: model.recallPrompt)
+        }
+        .sheet(item: $model.pendingQuestion) { pending in
+            QuestionSheet(question: pending.question, answer: pending.answer, rubric: pending.rubric,
+                          steps: pending.steps, isEditing: pending.editingID != nil,
+                          onDelete: pending.editingID == nil ? nil : { model.deleteQuestion(pending) }) { q, a, shape in
+                model.saveQuestion(q, answer: a, shape: shape, for: pending)
+            }
+        }
+        .sheet(item: $model.pendingProblem) { pending in
+            ProblemSheet(docID: model.docID, pending: pending) { draft, pickSolution in
+                model.createProblem(pending, draft: draft, pickSolution: pickSolution)
+            }
+        }
+        .sheet(item: $model.recallCheck) { check in
+            RecallCheckSheet(check: check) { remembered, _ in
+                model.finishRecallCheck(check, remembered: remembered)
+            }
+        }
+        .sheet(isPresented: $model.showingSuggestions) {
+            CardSuggestionsSheet(controller: model) {
+                model.showingSuggestions = false
+                NotificationCenter.default.post(name: PadRootView.openSettings, object: nil)
+            }
+        }
+        .fullScreenCover(isPresented: $model.covering) {
+            PadCoverSheet(page: model.currentPage, text: $coverText) { check in
+                model.finishCover(summary: coverText, check: check)
+            }
         }
         .onDisappear { model.close() }
+    }
+
+    private var hint: String {
+        if model.recallMode {
+            return "가린 곳 \(model.hiddenCount)개 · 떠올려 본 다음 손가락으로 톡 쳐서 확인하세요"
+        }
+        if model.tool == .problem, model.solutionTarget != nil { return "풀이나 해설 부분을 펜슬로 네모로 그어 주세요" }
+        if model.tool == .highlight {
+            return "\(model.tool.hint) · \(model.mark.label) 색은 \(model.mark.makesCard ? "빈칸 카드가 돼요" : "표시만 해요")"
+        }
+        return model.tool.hint
+    }
+}
+
+/// 덮고 떠올려 쓰기: 쪽을 덮은 채 이 쪽에서 배운 것을 내 말로 쓴다 (펜슬로 쓰면 글자로 바뀐다).
+/// 다 쓰면 칠한 것과 견줘서 놓친 것을 고른다.
+struct PadCoverSheet: View {
+    let page: Int
+    @Binding var text: String
+    let onFinish: (Bool) -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("p.\(page + 1)을 덮었어요. 보지 않고 떠올린 것을 내 말로 써 보세요.")
+                    .font(.headline)
+                Text("보면서 정리하면 아는 느낌만 생겨요. 펜슬로 써도 글자로 바뀌어요.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                TextEditor(text: $text)
+                    .focused($focused)
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color(uiColor: .secondarySystemBackground)))
+            }
+            .padding(24)
+            .navigationTitle("덮고 떠올려 쓰기")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("덮개 걷기") { onFinish(false) }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("다 썼어요 · 비교하기") { onFinish(true) }
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .onAppear { focused = true }
+        }
     }
 }
 
@@ -115,6 +227,12 @@ struct PadPDFView: UIViewRepresentable {
 
     func updateUIView(_ view: PDFView, context: Context) {
         if view.document !== model.document { view.document = model.document }
+        if let index = model.jump {
+            DispatchQueue.main.async {
+                model.jump = nil
+                if let page = view.document?.page(at: index) { view.go(to: page) }
+            }
+        }
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate, UIPencilInteractionDelegate {
@@ -139,6 +257,11 @@ struct PadPDFView: UIViewRepresentable {
             let tap = UITapGestureRecognizer(target: self, action: #selector(pencilTap(_:)))
             tap.allowedTouchTypes = [pencil]
             view.addGestureRecognizer(tap)
+
+            let finger = UITapGestureRecognizer(target: self, action: #selector(fingerTap(_:)))
+            finger.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            finger.cancelsTouchesInView = false
+            view.addGestureRecognizer(finger)
 
             let interaction = UIPencilInteraction()
             interaction.delegate = self
@@ -184,24 +307,48 @@ struct PadPDFView: UIViewRepresentable {
                     view.setCurrentSelection(sel, animate: false)
                 case .eraser:
                     model.erase(at: point, on: page)
+                case .occlusion, .problem:
+                    // 영역은 시작한 쪽 안에서만
+                    model.updateLiveRect(from: start.point, to: view.convert(p, to: start.page), on: start.page)
+                case .question:
+                    break
                 }
             case .ended:
                 if model.tool == .highlight, let sel = view.currentSelection {
                     model.highlight(sel)
+                } else if model.tool.drawsRect, let start {
+                    model.commitRect(from: start.point, to: view.convert(p, to: start.page), on: start.page)
                 }
                 view.clearSelection()
                 start = nil
             default:
+                if model.tool.drawsRect, let start {
+                    model.commitRect(from: start.point, to: start.point, on: start.page)
+                }
                 view.clearSelection()
                 start = nil
             }
         }
 
         @objc private func pencilTap(_ g: UITapGestureRecognizer) {
-            guard model.tool == .eraser, let view else { return }
+            guard let view else { return }
             let p = g.location(in: view)
             guard let page = view.page(for: p, nearest: true) else { return }
-            model.erase(at: view.convert(p, to: page), on: page)
+            let point = view.convert(p, to: page)
+            if model.recallMode, model.toggleMask(at: point, on: page) { return }
+            switch model.tool {
+            case .eraser: model.erase(at: point, on: page)
+            case .question: model.tapQuestion(at: point, on: page)
+            default: break
+            }
+        }
+
+        /// 가리기 모드: 손가락으로 가림막을 톡
+        @objc private func fingerTap(_ g: UITapGestureRecognizer) {
+            guard model.recallMode, let view else { return }
+            let p = g.location(in: view)
+            guard let page = view.page(for: p, nearest: true) else { return }
+            model.toggleMask(at: view.convert(p, to: page), on: page)
         }
 
         // 펜슬 두 번 톡: 형광펜 ↔ 지우개

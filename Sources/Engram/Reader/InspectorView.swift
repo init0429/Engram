@@ -341,10 +341,3 @@ struct FlowChips: View {
         }
     }
 }
-
-func formatDuration(_ seconds: Double) -> String {
-    let s = Int(seconds)
-    if s < 60 { return "\(s)초" }
-    if s < 3600 { return "\(s / 60)분" }
-    return "\(s / 3600)시간 \((s % 3600) / 60)분"
-}

@@ -1,10 +1,12 @@
-import AppKit
+import EngramCore
+import EngramLibrary
 import SwiftUI
 
 /// 공부 기록 달력. 칸을 누르면 그날 무엇을 했는지 보고, 그날 본 카드를 다시 풀 수 있다.
-struct StudyCalendar: View {
+public struct StudyCalendar: View {
     let weeks: Int
-    @EnvironmentObject var app: AppState
+    /// 그날 본 카드를 몰아서 다시 푼다 (앱마다 복습 화면을 여는 법이 다르다)
+    let onCram: ([UUID], String) -> Void
     @EnvironmentObject var store: Store
     @ObservedObject private var settings = StudySettings.shared
     @State private var metric: Metric = .reviews
@@ -19,7 +21,12 @@ struct StudyCalendar: View {
     private let cell: CGFloat = 13
     private let gap: CGFloat = 3
 
-    var body: some View {
+    public init(weeks: Int, onCram: @escaping ([UUID], String) -> Void) {
+        self.weeks = weeks
+        self.onCram = onCram
+    }
+
+    public var body: some View {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
         let offset = (cal.component(.weekday, from: today) - cal.firstWeekday + 7) % 7
@@ -45,7 +52,7 @@ struct StudyCalendar: View {
             }
             footer
             if let day = selected {
-                DayDetail(day: day) { selected = nil }
+                DayDetail(day: day, onCram: onCram) { selected = nil }
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -232,8 +239,8 @@ struct StudyCalendar: View {
 
 struct DayDetail: View {
     let day: Date
+    let onCram: ([UUID], String) -> Void
     let onClose: () -> Void
-    @EnvironmentObject var app: AppState
     @EnvironmentObject var store: Store
     @ObservedObject private var settings = StudySettings.shared
 
@@ -282,13 +289,13 @@ struct DayDetail: View {
                     documentList(events)
                     HStack {
                         Button {
-                            app.startCram(cardIDs: cardIDs, title: "\(shortDay) 복습 다시 풀기")
+                            onCram(cardIDs, "\(shortDay) 복습 다시 풀기")
                         } label: {
                             Label("이날 본 카드 다시 풀기 (\(cardIDs.count))", systemImage: "arrow.counterclockwise")
                         }
                         .disabled(cardIDs.isEmpty)
                         Button {
-                            app.startCram(cardIDs: wrongIDs, title: "\(shortDay) 틀린 카드")
+                            onCram(wrongIDs, "\(shortDay) 틀린 카드")
                         } label: {
                             Label("틀린 카드만 (\(wrongIDs.count))", systemImage: "xmark.circle")
                         }
@@ -334,7 +341,7 @@ struct DayDetail: View {
         return VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(groups.prefix(6))) { g in
                 HStack(spacing: 8) {
-                    Image(systemName: store.document(g.id)?.importKind.symbol ?? "doc")
+                    Image(systemName: "doc.text")
                         .foregroundStyle(.secondary)
                         .frame(width: 16)
                     Text(store.document(g.id)?.title ?? "지운 문서")

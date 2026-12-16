@@ -18,7 +18,9 @@ struct HomeView: View {
                     stats
                     exams
                     // 한 주가 16pt — 폭에 맞춰 최대 1년까지 보여 준다
-                    StudyCalendar(weeks: min(53, max(12, Int((width - 40) / 16))))
+                    StudyCalendar(weeks: min(53, max(12, Int((width - 40) / 16)))) { ids, title in
+                        app.startCram(cardIDs: ids, title: title)
+                    }
                     ReviewForecast(counts: store.forecast(days: 14), newWaiting: store.newWaiting)
                     if !store.reviewLog.isEmpty || !store.predictions.isEmpty {
                         StudyInsights()

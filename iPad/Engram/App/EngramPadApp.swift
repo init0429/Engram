@@ -1,5 +1,6 @@
 import EngramCore
 import EngramLibrary
+import EngramViews
 import SwiftUI
 
 /// Engram iPad 앱. 맥 앱과 같은 코어(EngramCore)와 저장소(EngramLibrary)를 쓰고,
@@ -13,6 +14,8 @@ struct EngramPadApp: App {
 
     init() {
         CloudSync.shared.busyDocuments = { PadReaderModel.openDocuments }
+        // 같이 쓰는 화면(문제 카드 등)이 쪽 그림을 그릴 때
+        PageImages.region = { PadPageImages.region(docID: $0, page: $1, rect: $2) }
         CloudSync.shared.start()
     }
 
