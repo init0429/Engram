@@ -146,6 +146,8 @@ public struct DocumentRecord: Codable, Identifiable, Equatable, Sendable {
     public var textChecked: Bool? = nil
     /// 과목 (StudySubject.rawValue). nil 이면 기본 복습. 문자열로 두는 건 나중에 과목이 늘어도 예전 앱이 파일을 읽을 수 있게.
     public var subject: String? = nil
+    /// 처음 열 때 카드 후보를 알려 줬는지 (한 번만 알린다)
+    public var suggestionsSeen: Bool? = nil
 
     public init(id: UUID, title: String, path: String, bookmark: Data? = nil, pageCount: Int,
                 lastPage: Int = 0, addedAt: Date = Date(), lastOpened: Date? = nil,

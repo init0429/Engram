@@ -100,6 +100,9 @@ struct ReaderCommands: Commands {
                 }
             }
             .disabled(!documentOpen)
+            Button("카드 후보 보기…") { app.activeReader?.openSuggestions() }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
+                .disabled(!documentOpen)
             Divider()
             Toggle("페이지 미리보기", isOn: $showThumbs)
             Toggle("정리 패널", isOn: $showInspector)

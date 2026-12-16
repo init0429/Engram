@@ -75,6 +75,9 @@ struct ReaderView: View {
         .sheet(isPresented: $controller.breakOver) {
             BreakOverSheet(controller: controller)
         }
+        .sheet(isPresented: $controller.showingSuggestions) {
+            CardSuggestionsSheet(controller: controller)
+        }
         .sheet(item: $controller.recallCheck) { check in
             RecallCheckSheet(check: check) { remembered, practiceMissed in
                 finishRecallCheck(check, remembered: remembered, practiceMissed: practiceMissed)
@@ -84,7 +87,7 @@ struct ReaderView: View {
         .onDisappear { controller.deactivate() }
     }
 
-    /// 문서 위쪽 안내: 원본 바뀜 / 먼저 떠올려 보기 / 글자 인식
+    /// 문서 위쪽 안내: 원본 바뀜 / 먼저 떠올려 보기 / 글자 인식 / 카드 후보
     @ViewBuilder
     private var banners: some View {
         if controller.sourceChanged {
@@ -105,6 +108,13 @@ struct ReaderView: View {
         if controller.offersTextRecognition {
             TextRecognitionBanner(onStart: { app.recognizeText(controller) },
                                   onDismiss: { controller.dismissTextRecognition() })
+            Divider()
+        }
+        // 먼저 떠올려 보기를 권할 때는 겹치지 않게 기다린다
+        if controller.suggestionBanner, controller.pretest == nil, let found = controller.suggestions, !found.isEmpty {
+            CardSuggestionBanner(count: found.count,
+                                 onOpen: { controller.openSuggestions() },
+                                 onDismiss: { controller.dismissSuggestionBanner() })
             Divider()
         }
     }
@@ -338,8 +348,9 @@ struct ReaderView: View {
                     set: { store.setSubject($0, forDoc: controller.docID) }
                 ))
             }
+            Divider()
+            Button("카드 후보 보기…") { controller.openSuggestions() }
             if controller.pageWithoutText {
-                Divider()
                 Button("글자 인식하기 (스캔본)") { app.recognizeText(controller) }
             }
             Divider()
@@ -356,7 +367,7 @@ struct ReaderView: View {
         } label: {
             Label("더 보기", systemImage: "ellipsis.circle")
         }
-        .help("책갈피, 집중 타이머, 필기 페이지, 보기 방식, 내보내기")
+        .help("책갈피, 집중 타이머, 필기 페이지, 보기 방식, 카드 후보, 내보내기")
     }
 }
 
@@ -985,12 +996,15 @@ struct CoachBubble: View {
         case .dense: return "highlighter"
         case .noText: return "text.viewfinder"
         case .recallSaved: return "checkmark.circle.fill"
+        case .suggestionsAdded: return "rectangle.stack.badge.plus"
         }
     }
 
     private var tint: Color {
-        if case .recallSaved = note { return .green }
-        return .orange
+        switch note {
+        case .recallSaved, .suggestionsAdded: return .green
+        default: return .orange
+        }
     }
 
     private var title: String {
@@ -999,6 +1013,7 @@ struct CoachBubble: View {
         case .dense(let p): return "이 페이지의 \(p)%쯤 칠했어요"
         case .noText: return "이 페이지에는 칠할 글자가 없어요"
         case .recallSaved(let next): return next.map { "다음 복습: \($0) 뒤" } ?? "곧 다시 나와요"
+        case .suggestionsAdded(let n): return "빈칸 카드 \(n)장을 만들었어요"
         }
     }
 
@@ -1012,6 +1027,8 @@ struct CoachBubble: View {
             return "스캔본이라 글자가 없어요. 더 보기(…) 메뉴의 '글자 인식하기'를 쓰거나, 가리개(O)로 덮어서 카드를 만드세요."
         case .recallSaved:
             return nil
+        case .suggestionsAdded:
+            return "직접 칠한 것처럼 형광펜이 들어갔어요. 마음에 안 들면 ⌘Z로 한 번에 되돌려요."
         }
     }
 }

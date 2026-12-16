@@ -124,6 +124,8 @@ final class ReaderController: NSObject, ObservableObject {
         case noText
         /// 가리기 모드 결과를 일정에 넣었다 (다음 복습까지, nil 이면 곧 다시)
         case recallSaved(String?)
+        /// 고른 카드 후보로 카드를 만들었다
+        case suggestionsAdded(Int)
     }
 
     struct RecallCheck: Identifiable {
@@ -205,6 +207,14 @@ final class ReaderController: NSObject, ObservableObject {
     @Published var breakOver = false
     /// 지금 페이지에 글자가 없는지 (스캔본)
     @Published var pageWithoutText = false
+    /// 이 문서에서 찾은 용어·정의 카드 후보 (nil = 아직 안 찾음)
+    @Published var suggestions: [CardSuggestion]?
+    @Published var suggestionsLoading = false
+    /// 문서를 처음 열었을 때 위쪽에 "후보 N개" 를 한 번 알린다
+    @Published var suggestionBanner = false
+    @Published var showingSuggestions = false
+    /// 후보 창에서 고른 것 (창을 닫았다 열어도 남는다)
+    @Published var suggestionPicks: Set<String> = []
 
     private var recallRated: Set<UUID> = []
     private var recallClock = Date()
@@ -351,6 +361,12 @@ final class ReaderController: NSObject, ObservableObject {
                 guard let self, let page = self.document.page(at: target) else { return }
                 self.pdfView.go(to: page)
                 self.focusPDF()
+            }
+            // 처음 여는 문서면 용어·정의 후보를 찾아 한 번 알려 준다 (카드는 고른 것만 만든다)
+            if !isPractice, store.document(docID)?.suggestionsSeen != true {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                    self?.loadSuggestions(announce: true)
+                }
             }
         } else {
             focusPDF()
@@ -526,23 +542,31 @@ final class ReaderController: NSObject, ObservableObject {
     // MARK: - 주석 삽입/삭제 (되돌리기 지원)
 
     private func insert(_ items: [Placed], card: Card?, action: String) {
+        insert(items, cards: card.map { [$0] } ?? [], action: action)
+    }
+
+    private func remove(_ items: [Placed], card: Card?, action: String) {
+        remove(items, cards: card.map { [$0] } ?? [], action: action)
+    }
+
+    private func insert(_ items: [Placed], cards: [Card], action: String) {
         for it in items { it.page.addAnnotation(it.annotation) }
-        if let card { store.addCard(card) }
+        for card in cards { store.addCard(card) }
         maskNew(items)
         markDirty(reindex: items.contains { EngramTag($0.annotation.userName) != nil })
         undo?.registerUndo(withTarget: self) { target in
-            target.remove(items, card: card, action: action)
+            target.remove(items, cards: cards, action: action)
         }
         undo?.setActionName(action)
     }
 
-    private func remove(_ items: [Placed], card: Card?, action: String) {
+    private func remove(_ items: [Placed], cards: [Card], action: String) {
         var groups = Set<UUID>()
         for it in items {
             it.page.removeAnnotation(it.annotation)
             if let tag = EngramTag(it.annotation.userName) { groups.insert(tag.id) }
         }
-        if let card { store.removeCard(id: card.id) }
+        for card in cards { store.removeCard(id: card.id) }
         if !groups.isEmpty {
             removeMasks { m in
                 guard let g = m.groupID else { return false }
@@ -551,7 +575,7 @@ final class ReaderController: NSObject, ObservableObject {
         }
         markDirty(reindex: !groups.isEmpty)
         undo?.registerUndo(withTarget: self) { target in
-            target.insert(items, card: card, action: action)
+            target.insert(items, cards: cards, action: action)
         }
         undo?.setActionName(action)
     }
@@ -591,29 +615,7 @@ final class ReaderController: NSObject, ObservableObject {
         guard !text.isEmpty else { return }
 
         let gid = UUID()
-        let tag = EngramTag(kind: .highlight, mark: mark, id: gid).string
-        var items: [Placed] = []
-        var firstPage: PDFPage?
-        var firstRect = CGRect.null
-
-        for line in sel.selectionsByLine() {
-            for page in line.pages {
-                let b = line.bounds(for: page)
-                guard b.width > 0.5, b.height > 0.5 else { continue }
-                let a = PDFAnnotation(bounds: b, forType: .highlight, withProperties: nil)
-                a.color = mark.highlightColor
-                a.quadrilateralPoints = [
-                    NSValue(point: NSPoint(x: 0, y: b.height)),
-                    NSValue(point: NSPoint(x: b.width, y: b.height)),
-                    NSValue(point: NSPoint(x: 0, y: 0)),
-                    NSValue(point: NSPoint(x: b.width, y: 0)),
-                ]
-                a.userName = tag
-                items.append((a, page))
-                if firstPage == nil { firstPage = page }
-                if page == firstPage { firstRect = firstRect.union(b) }
-            }
-        }
+        let (items, firstPage, firstRect) = highlightAnnotations(for: sel, mark: mark, id: gid)
         pdfView.clearSelection()
         guard let page = firstPage, !items.isEmpty else { return }
 
@@ -656,6 +658,112 @@ final class ReaderController: NSObject, ObservableObject {
             // 키워드를 단서로 설명을 통째로 칠하는 공부법이면 많이 칠하는 게 정상이다
             checkDensity(on: page)
         }
+    }
+
+    /// 선택 영역을 줄마다 형광펜 주석으로 만든다 (같은 묶음 ID). 아직 페이지에 붙이지는 않는다.
+    private func highlightAnnotations(for sel: PDFSelection, mark: Mark, id gid: UUID)
+        -> (items: [Placed], page: PDFPage?, rect: CGRect) {
+        let tag = EngramTag(kind: .highlight, mark: mark, id: gid).string
+        var items: [Placed] = []
+        var firstPage: PDFPage?
+        var firstRect = CGRect.null
+
+        for line in sel.selectionsByLine() {
+            for page in line.pages {
+                let b = line.bounds(for: page)
+                guard b.width > 0.5, b.height > 0.5 else { continue }
+                let a = PDFAnnotation(bounds: b, forType: .highlight, withProperties: nil)
+                a.color = mark.highlightColor
+                a.quadrilateralPoints = [
+                    NSValue(point: NSPoint(x: 0, y: b.height)),
+                    NSValue(point: NSPoint(x: b.width, y: b.height)),
+                    NSValue(point: NSPoint(x: 0, y: 0)),
+                    NSValue(point: NSPoint(x: b.width, y: 0)),
+                ]
+                a.userName = tag
+                items.append((a, page))
+                if firstPage == nil { firstPage = page }
+                if page == firstPage { firstRect = firstRect.union(b) }
+            }
+        }
+        return (items, firstPage, firstRect)
+    }
+
+    // MARK: - 카드 후보
+
+    /// 뒤에서 용어·정의 후보를 찾는다. announce 면 다 찾은 뒤 위쪽에 한 번 알린다.
+    func loadSuggestions(announce: Bool = false) {
+        guard suggestions == nil, !suggestionsLoading else { return }
+        // 파일에서 따로 읽으므로 화면과 파일이 같아야 한다 (필기 페이지를 넣었으면 저장부터)
+        flush()
+        suggestionsLoading = true
+        let url = self.url
+        let expected = document.pageCount
+        let skip = Set((0..<expected).filter { isNotePage($0) })
+        let existing = Set(store.cards(docID: docID).map(\.answer))
+        Task { @MainActor [weak self] in
+            let found = await Task.detached(priority: .utility) {
+                SuggestionExtractor.run(url: url, expectedPages: expected, skip: skip, existing: existing)
+            }.value
+            guard let self else { return }
+            self.suggestionsLoading = false
+            self.suggestions = found ?? []
+            if announce, let found, !found.isEmpty, self.store.document(self.docID)?.suggestionsSeen != true {
+                self.suggestionBanner = true
+            }
+        }
+    }
+
+    /// 후보 창을 연다 (아직 안 찾았으면 찾기 시작)
+    func openSuggestions() {
+        dismissSuggestionBanner()
+        loadSuggestions()
+        showingSuggestions = true
+    }
+
+    func dismissSuggestionBanner() {
+        suggestionBanner = false
+        if store.document(docID)?.suggestionsSeen != true {
+            store.updateDocument(docID) { $0.suggestionsSeen = true }
+        }
+    }
+
+    /// 고른 후보를 직접 칠한 것과 똑같이 만든다: PDF 형광펜 + 빈칸 카드. 한 번에 되돌릴 수 있다.
+    @discardableResult
+    func addSuggestedCards(_ picks: [CardSuggestion]) -> Int {
+        var items: [Placed] = []
+        var cards: [Card] = []
+        for s in picks {
+            guard let sel = locate(s) else { continue }
+            let gid = UUID()
+            let made = highlightAnnotations(for: sel, mark: s.mark, id: gid)
+            guard let page = made.page, !made.items.isEmpty else { continue }
+            items += made.items
+            cards.append(Card(id: gid, docID: docID, page: pageIndex(page), kind: .cloze, mark: s.mark,
+                              prompt: s.sentence, answer: s.term, rect: made.rect))
+        }
+        let made = Set(picks.map(\.id))
+        suggestions?.removeAll { made.contains($0.id) }
+        suggestionPicks.subtract(made)
+        guard !cards.isEmpty else { return 0 }
+        insert(items, cards: cards, action: "카드 후보")
+        showCoach(.suggestionsAdded(cards.count), force: true)
+        return cards.count
+    }
+
+    /// 후보 낱말이 PDF 어디에 있는지. 찾은 페이지를 먼저 보고, 페이지가 밀렸으면 문서 전체에서 같은 문장을 찾는다.
+    private func locate(_ s: CardSuggestion) -> PDFSelection? {
+        func find(on index: Int, anywhere: Bool) -> PDFSelection? {
+            guard let page = document.page(at: index), let text = page.string, !text.isEmpty,
+                  let r = TermSuggester.locate(term: s.term, sentence: s.sentence, in: text, anywhere: anywhere)
+            else { return nil }
+            return page.selection(for: r)
+        }
+        if s.page < document.pageCount, let sel = find(on: s.page, anywhere: false) { return sel }
+        for i in 0..<document.pageCount where i != s.page {
+            if let sel = find(on: i, anywhere: false) { return sel }
+        }
+        return s.page < document.pageCount ? find(on: s.page, anywhere: true) : nil
     }
 
     /// 칠한 곳과 같은 줄(여러 줄이면 그 높이 전체)에서 왼쪽·오른쪽에 있는 글자를 단서로 붙인 문맥.
@@ -1518,6 +1626,8 @@ final class ReaderController: NSObject, ObservableObject {
         writePDF()
         if let p = document.page(at: keep) { pdfView.go(to: p) }
         checkPageText()
+        // 글자가 새로 생겼으니 카드 후보도 다시 찾는다
+        suggestions = nil
         objectWillChange.send()
     }
 
