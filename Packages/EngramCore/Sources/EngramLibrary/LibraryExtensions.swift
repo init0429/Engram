@@ -62,3 +62,21 @@ extension Store {
                                   folders: examFolders, mistakes: mistakes, now: now)
     }
 }
+
+// MARK: - 사용자 테스트용 익명 통계
+
+public extension UsageReport {
+    /// 지금 라이브러리와 설정으로 만든다 (메인 스레드에서). 무엇이 들어가는지는 UsageReport 참고.
+    static func make(store: Store, settings: StudySettings = .shared, appVersion: String, platform: String,
+                     now: Date = Date()) -> UsageReport {
+        let options = UsageReport.Settings(
+            newPerDay: settings.newPerDay, askConfidence: settings.askConfidence, typeAnswers: settings.typeAnswers,
+            twoButtons: settings.twoButtons, guidanceAuto: settings.guidanceAuto, coaching: settings.coaching,
+            loadBalance: settings.loadBalance, restDays: settings.restDays.count, fsrsAutoFit: settings.fsrsAutoFit,
+            assistant: settings.aiChoice.rawValue, reminder: settings.reminderOn)
+        return UsageReport.make(library: store.snapshot, profile: settings.profile, settings: options,
+                                retention: settings.retention, parameters: Scheduler.parameters,
+                                personalizedFSRS: settings.fsrsParameters != nil,
+                                appVersion: appVersion, platform: platform, now: now)
+    }
+}

@@ -533,6 +533,7 @@ struct PadSettingsView: View {
                 }
                 PadBackupSection()
                 PadAnkiSection()
+                PadUsageReportSection()
                 Section {
                     if let label = focus.label(in: store) {
                         LabeledContent("지금 복습하는 폴더", value: label)
