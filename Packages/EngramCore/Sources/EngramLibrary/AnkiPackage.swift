@@ -221,19 +221,51 @@ public enum AnkiPackage {
         public var withMedia: Int
     }
 
+    /// 가져올 준비를 마친 덱: PDF 는 이미 썼고, 라이브러리에 넣기만 하면 된다
+    public struct Prepared: Sendable {
+        public struct Document: Sendable {
+            public var id: UUID
+            public var title: String
+            public var pdfURL: URL
+            public var pageCount: Int
+        }
+
+        public var sourcePath: String
+        public var documents: [Document]
+        public var cards: [Card]
+        public var report: ImportReport
+    }
+
     /// keepSchedule: Anki 에서 복습하던 카드의 일정을 이어 간다 (아니면 모두 새 카드)
     @discardableResult
     public static func importPackage(_ url: URL, into store: Store, keepSchedule: Bool = true,
                                      now: Date = Date()) throws -> ImportReport {
+        try checkNotImported(url, in: store)
+        let prepared = try prepare(url, folder: documentsFolder(store), keepSchedule: keepSchedule, now: now)
+        return commit(prepared, into: store, now: now)
+    }
+
+    /// 이미 가져온 파일이면 alreadyImported (메인 스레드에서)
+    public static func checkNotImported(_ url: URL, in store: Store) throws {
         if let existing = store.document(forSourcePaths: [url.standardizedFileURL.path]) {
             throw Failure.alreadyImported(existing.title)
         }
+    }
+
+    /// 덱 PDF 를 둘 곳
+    public static func documentsFolder(_ store: Store) -> URL {
+        store.directory.appendingPathComponent("Documents", isDirectory: true)
+    }
+
+    /// 덱을 읽고 PDF 를 쓰고 카드를 만든다. 라이브러리는 건드리지 않아서 뒤에서 불러도 된다
+    /// (카드가 수만 장이면 몇 초 걸린다).
+    public static func prepare(_ url: URL, folder: URL, keepSchedule: Bool, now: Date = Date()) throws -> Prepared {
         let parsed = try parse(url)
         guard parsed.decks.contains(where: { $0.cardCount > 0 }) else { throw Failure.noCards }
-        let folder = store.directory.appendingPathComponent("Documents", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var report = ImportReport(documents: [], cards: 0, scheduled: 0, suspended: 0, skipped: parsed.skipped,
                                   withMedia: parsed.withMedia)
+        var documents: [Prepared.Document] = []
         var newCards: [Card] = []
         for deck in parsed.decks where deck.cardCount > 0 {
             let title = "Anki · " + deck.name.replacingOccurrences(of: "::", with: " › ")
@@ -241,9 +273,7 @@ public enum AnkiPackage {
             let docID = UUID()
             let pdfURL = folder.appendingPathComponent("Anki-\(docID.uuidString).pdf")
             try pdf.data.write(to: pdfURL, options: .atomic)
-            store.addImported(id: docID, title: title, pdfURL: pdfURL, pageCount: pdf.pageCount,
-                              source: SourceInfo(kind: "apkg", files: [SourceFile(path: url.standardizedFileURL.path)],
-                                                 importedAt: now))
+            documents.append(Prepared.Document(id: docID, title: title, pdfURL: pdfURL, pageCount: pdf.pageCount))
             report.documents.append(docID)
             for (i, note) in deck.notes.enumerated() {
                 for parsedCard in note.cards {
@@ -265,9 +295,20 @@ public enum AnkiPackage {
                 }
             }
         }
-        store.addCards(newCards)
         report.cards = newCards.count
-        return report
+        return Prepared(sourcePath: url.standardizedFileURL.path, documents: documents, cards: newCards, report: report)
+    }
+
+    /// 준비한 덱을 라이브러리에 넣는다 (메인 스레드에서)
+    @discardableResult
+    public static func commit(_ prepared: Prepared, into store: Store, now: Date = Date()) -> ImportReport {
+        for doc in prepared.documents {
+            store.addImported(id: doc.id, title: doc.title, pdfURL: doc.pdfURL, pageCount: doc.pageCount,
+                              source: SourceInfo(kind: "apkg", files: [SourceFile(path: prepared.sourcePath)],
+                                                 importedAt: now))
+        }
+        store.addCards(prepared.cards)
+        return prepared.report
     }
 
     // MARK: 내보내기
@@ -520,14 +561,35 @@ enum DeckPDF {
         return Result(data: data as Data, pages: pages, pageCount: page + 1)
     }
 
+    /// 글꼴은 크기·굵기마다 한 번만 만든다 (항목마다 만들면 큰 덱에서 눈에 띄게 느리다)
+    enum Fonts {
+        private static let lock = NSLock()
+        nonisolated(unsafe) private static var cache: [String: CTFont] = [:]
+
+        static func font(size: CGFloat, bold: Bool) -> CTFont {
+            let key = "\(size)-\(bold)"
+            lock.lock()
+            defer { lock.unlock() }
+            if let f = cache[key] { return f }
+            // 이름 있는 한글 글꼴을 쓴다. 시스템 UI 글꼴(.AppleSDGothicNeoI-…)로 쓰면 PDFKit 이 글자를 읽을 때
+            // 글꼴을 이름으로 못 찾아 쪽마다 로그를 수천 줄 남기고 두 배쯤 느려진다 (카드 후보 찾기).
+            let name = bold ? "AppleSDGothicNeo-Bold" : "AppleSDGothicNeo-Regular"
+            let named = CTFontCreateWithName(name as CFString, size, nil)
+            let f = CTFontCopyPostScriptName(named) as String == name ? named
+                : CTFontCreateUIFontForLanguage(bold ? .emphasizedSystem : .system, size, "ko" as CFString)
+                ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
+            cache[key] = f
+            return f
+        }
+    }
+
     /// 한 항목이 쪽을 넘지 않게
     static func clip(_ s: String) -> String {
         s.count > 1200 ? String(s.prefix(1200)) + "…" : s
     }
 
     static func attributed(_ s: String, size: CGFloat, bold: Bool, gray: CGFloat) -> NSAttributedString {
-        let font = CTFontCreateUIFontForLanguage(bold ? .emphasizedSystem : .system, size, "ko" as CFString)
-            ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
+        let font = Fonts.font(size: size, bold: bold)
         let attrs: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: gray, alpha: 1),

@@ -602,8 +602,13 @@ final class ReaderController: NSObject, ObservableObject, CardCandidateSource {
         saveWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.writePDF() }
         saveWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
+        // 큰 PDF 는 저장에 몇 초 걸려서, 지난번에 오래 걸렸으면 덜 자주 저장한다 (닫을 때는 바로 저장)
+        DispatchQueue.main.asyncAfter(deadline: .now() + AutosaveDelay.next(base: 4, lastWrite: lastWriteSeconds),
+                                      execute: work)
     }
+
+    /// 지난번 PDF 저장에 걸린 시간
+    private var lastWriteSeconds: TimeInterval?
 
     private func pageIndex(_ page: PDFPage) -> Int { document.index(for: page) }
 
@@ -1636,6 +1641,8 @@ final class ReaderController: NSObject, ObservableObject, CardCandidateSource {
             let tmpDir = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                     appropriateFor: url, create: true)
             let tmp = tmpDir.appendingPathComponent(url.lastPathComponent)
+            let started = Date()
+            defer { lastWriteSeconds = Date().timeIntervalSince(started) }
             guard document.write(to: tmp) else {
                 try? fm.removeItem(at: tmpDir)
                 saveError = "PDF를 저장하지 못했어요."

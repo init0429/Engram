@@ -581,8 +581,13 @@ final class PadReaderModel: ObservableObject, CardCandidateSource {
         saveWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.save() }
         saveWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+        // 큰 PDF 는 저장에 몇 초 걸려서, 지난번에 오래 걸렸으면 덜 자주 저장한다 (닫거나 앱을 내릴 때는 바로 저장)
+        DispatchQueue.main.asyncAfter(deadline: .now() + AutosaveDelay.next(base: 3, lastWrite: lastWriteSeconds),
+                                      execute: work)
     }
+
+    /// 지난번 PDF 저장에 걸린 시간
+    private var lastWriteSeconds: TimeInterval?
 
     func save() {
         saveWork?.cancel()
@@ -591,7 +596,9 @@ final class PadReaderModel: ObservableObject, CardCandidateSource {
         let transient = masks.items
         for t in transient { t.page.removeAnnotation(t.mask) }
         if let liveRect, let page = liveRect.page { page.removeAnnotation(liveRect) }
+        let started = Date()
         let data = document.dataRepresentation()
+        lastWriteSeconds = Date().timeIntervalSince(started)
         for t in transient { t.page.addAnnotation(t.mask) }
         guard let data else { return }
         // 연 뒤에 다른 기기에서 바뀌었으면 그 판은 백업해 두고 이 기기 것을 쓴다 (나중에 고친 쪽)

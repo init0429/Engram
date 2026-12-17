@@ -451,39 +451,54 @@ final class AppState: ObservableObject {
         guard answer != .alertThirdButtonReturn else { return }
         let keep = answer == .alertFirstButtonReturn
 
-        var total = (documents: [UUID](), cards: 0, scheduled: 0, suspended: 0, skipped: 0, withMedia: 0)
-        var failures: [String] = []
-        for url in urls {
-            do {
-                let r = try AnkiPackage.importPackage(url, into: store, keepSchedule: keep)
-                total.documents += r.documents
-                total.cards += r.cards
-                total.scheduled += r.scheduled
-                total.suspended += r.suspended
-                total.skipped += r.skipped
-                total.withMedia += r.withMedia
-            } catch {
-                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+        guard importStatus == nil else {
+            NSSound.beep()
+            return
+        }
+        importStatus = "Anki 덱 가져오는 중…"
+        let folder = AnkiPackage.documentsFolder(store)
+        Task { @MainActor in
+            var total = (documents: [UUID](), cards: 0, scheduled: 0, suspended: 0, skipped: 0, withMedia: 0)
+            var failures: [String] = []
+            for url in urls {
+                do {
+                    try AnkiPackage.checkNotImported(url, in: self.store)
+                    self.importStatus = "\(url.deletingPathExtension().lastPathComponent) 가져오는 중…"
+                    // 덱 읽기와 PDF 만들기는 뒤에서 (카드가 수만 장이면 몇 초 걸린다)
+                    let prepared = try await Task.detached(priority: .userInitiated) {
+                        try AnkiPackage.prepare(url, folder: folder, keepSchedule: keep)
+                    }.value
+                    let r = AnkiPackage.commit(prepared, into: self.store)
+                    total.documents += r.documents
+                    total.cards += r.cards
+                    total.scheduled += r.scheduled
+                    total.suspended += r.suspended
+                    total.skipped += r.skipped
+                    total.withMedia += r.withMedia
+                } catch {
+                    failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+                }
             }
-        }
-        if let first = total.documents.first { selection = .document(first) }
+            self.importStatus = nil
+            if let first = total.documents.first { self.selection = .document(first) }
 
-        let alert = NSAlert()
-        if total.cards > 0 {
-            alert.messageText = "카드 \(total.cards)장을 가져왔어요"
-            var lines = ["문서 \(total.documents.count)개가 생겼어요."]
-            if keep { lines.append("Anki 일정을 이어 간 카드 \(total.scheduled)장, 나머지는 새 카드예요.") }
-            if total.suspended > 0 { lines.append("Anki에서 멈춘 카드 \(total.suspended)장은 멈춘 채로 가져왔어요.") }
-            if total.withMedia > 0 { lines.append("그림·소리가 들어간 카드 \(total.withMedia)장은 글자만 가져왔어요.") }
-            if total.skipped > 0 { lines.append("내용이 없는 카드 \(total.skipped)장은 뺐어요.") }
-            lines += failures
-            alert.informativeText = lines.joined(separator: "\n")
-        } else {
-            alert.alertStyle = .warning
-            alert.messageText = "가져오지 못했어요"
-            alert.informativeText = failures.joined(separator: "\n")
+            let alert = NSAlert()
+            if total.cards > 0 {
+                alert.messageText = "카드 \(total.cards)장을 가져왔어요"
+                var lines = ["문서 \(total.documents.count)개가 생겼어요."]
+                if keep { lines.append("Anki 일정을 이어 간 카드 \(total.scheduled)장, 나머지는 새 카드예요.") }
+                if total.suspended > 0 { lines.append("Anki에서 멈춘 카드 \(total.suspended)장은 멈춘 채로 가져왔어요.") }
+                if total.withMedia > 0 { lines.append("그림·소리가 들어간 카드 \(total.withMedia)장은 글자만 가져왔어요.") }
+                if total.skipped > 0 { lines.append("내용이 없는 카드 \(total.skipped)장은 뺐어요.") }
+                lines += failures
+                alert.informativeText = lines.joined(separator: "\n")
+            } else {
+                alert.alertStyle = .warning
+                alert.messageText = "가져오지 못했어요"
+                alert.informativeText = failures.joined(separator: "\n")
+            }
+            alert.runModal()
         }
-        alert.runModal()
     }
 
     /// 카드를 Anki 덱(.apkg)으로. 그림 카드는 쪽 그림을 함께 넣는다.

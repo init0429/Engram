@@ -114,22 +114,41 @@ public final class Store: ObservableObject {
 
     public func scheduleSave() {
         saveWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.saveNow() }
+        let work = DispatchWorkItem { [weak self] in self?.saveInBackground() }
         saveWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
     }
 
+    /// 지금 바로 저장하고 끝날 때까지 기다린다 (앱을 닫거나 백업하기 전).
+    /// 뒤에서 쓰던 저장이 있으면 그것부터 마친다 (같은 줄에서 차례로 쓴다).
     public func saveNow() {
-        if write() { onSave?() }
+        saveWork?.cancel()
+        guard !readOnly else { return }
+        let snap = snapshot
+        let url = fileURL
+        if writeQueue.sync(execute: { Store.write(snap, to: url) }) { onSave?() }
     }
 
-    @discardableResult
-    private func write() -> Bool {
+    /// 카드 2만 장이면 JSON 으로 바꾸고 쓰는 데 0.5초쯤 걸린다 (v1.0 성능 기준).
+    /// 복습 중에 화면이 멈칫하지 않게, 스냅숏만 지금 찍고 바꾸기·쓰기는 뒤에서 한다.
+    private func saveInBackground() {
         saveWork?.cancel()
-        guard !readOnly else { return false }
+        guard !readOnly else { return }
+        let snap = snapshot
+        let url = fileURL
+        writeQueue.async { [weak self] in
+            guard Store.write(snap, to: url) else { return }
+            DispatchQueue.main.async { self?.onSave?() }
+        }
+    }
+
+    /// 저장은 이 줄에서만 한다: 찍은 순서대로 써서 예전 스냅숏이 새것을 덮지 않는다
+    private let writeQueue = DispatchQueue(label: "Engram.Store.write", qos: .utility)
+
+    private static func write(_ snap: LibrarySnapshot, to url: URL) -> Bool {
         do {
-            let data = try JSONEncoder().encode(snapshot)
-            try data.write(to: fileURL, options: .atomic)
+            let data = try JSONEncoder().encode(snap)
+            try data.write(to: url, options: .atomic)
             return true
         } catch {
             NSLog("Engram: 저장 실패 \(error)")
@@ -151,7 +170,9 @@ public final class Store: ObservableObject {
     public func applySynced(_ snap: LibrarySnapshot) {
         guard !readOnly else { return }
         apply(snap)
-        write()
+        saveWork?.cancel()
+        let current = snapshot, url = fileURL
+        writeQueue.sync { _ = Store.write(current, to: url) }
     }
 
     // MARK: 연습 문서

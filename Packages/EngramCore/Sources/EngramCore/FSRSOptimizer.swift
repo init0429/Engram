@@ -120,11 +120,11 @@ public enum FSRSOptimizer {
 
     /// 평균 log loss (낮을수록 잘 맞힌다). 잴 복습이 없으면 nil.
     public static func logLoss(_ histories: [[Review]], parameters: [Double]) -> Double? {
-        let w = parameters.map { Dual($0) }
+        // 기울기가 필요 없으니 보통 수로 (이중수보다 훨씬 빠르다)
         var total = 0.0, count = 0
         for h in histories {
-            let (loss, n) = forward(h, w)
-            total += loss.v
+            let (loss, n) = forward(h, parameters)
+            total += loss
             count += n
         }
         return count > 0 ? total / Double(count) : nil
@@ -153,7 +153,7 @@ public enum FSRSOptimizer {
     /// 오차를 잰 복습마다(첫 복습 뒤, 하루 이상 지나서 본 것) 그 순간 예측한 떠올릴 확률, 기록 순서대로
     public static func predictedRecall(_ history: [Review], parameters: [Double]) -> [Double] {
         var out: [Double] = []
-        _ = forward(history, parameters.map { Dual($0) }, observe: { out.append($0) })
+        _ = forward(history, parameters, observe: { out.append($0) })
         return out
     }
 
@@ -275,53 +275,60 @@ public enum FSRSOptimizer {
         p.enumerated().map { Dual(parameter: $0.element, index: $0.offset) }
     }
 
-    /// 카드 한 장의 오차 합(기울기 포함)과 잰 복습 수
-    private static func forward(_ h: [Review], _ w: [Dual],
-                                final: ((Dual, Dual) -> Void)? = nil,
-                                observe: ((Double) -> Void)? = nil) -> (Dual, Int) {
-        guard let first = h.first else { return (Dual(0), 0) }
-        let decay = -w[20]
-        let factor = pow(0.9, 1 / decay) - 1
-        func clampS(_ s: Dual) -> Dual { s.v < FSRS.stabilityMin ? Dual(FSRS.stabilityMin) : s }
-        func clampD(_ d: Dual) -> Dual {
-            if d.v < FSRS.minDifficulty { return Dual(FSRS.minDifficulty) }
-            if d.v > FSRS.maxDifficulty { return Dual(FSRS.maxDifficulty) }
+    /// 카드 한 장의 오차 합과 잰 복습 수. T 가 이중수면 기울기도 함께 나온다 (보통 수면 값만, 훨씬 빠르다).
+    private static func forward<T: FSRSValue>(_ h: [Review], _ w: [T],
+                                              final: ((T, T) -> Void)? = nil,
+                                              observe: ((Double) -> Void)? = nil) -> (T, Int) {
+        guard let first = h.first else { return (T(0), 0) }
+        let decay: T = -w[20]
+        let factor: T = T.pow(0.9, 1 / decay) - 1
+        func clampS(_ s: T) -> T { s.v < FSRS.stabilityMin ? T(FSRS.stabilityMin) : s }
+        func clampD(_ d: T) -> T {
+            if d.v < FSRS.minDifficulty { return T(FSRS.minDifficulty) }
+            if d.v > FSRS.maxDifficulty { return T(FSRS.maxDifficulty) }
             return d
         }
-        func initD(_ r: Rating) -> Dual { w[4] - exp(w[5] * Double(r.rawValue - 1)) + 1 }
+        func initD(_ r: Rating) -> T { w[4] - T.exp(w[5] * Double(r.rawValue - 1)) + 1 }
 
         var s = clampS(w[first.rating.rawValue - 1])
         var d = clampD(initD(first.rating))
-        var loss = Dual(0)
+        var loss = T(0)
         var count = 0
         for review in h.dropFirst() {
             let r = review.rating
             let g = Double(r.rawValue)
             if review.days < 1 {
                 // 같은 날 다시 본 것: 단기 안정도
-                var increase = exp(w[17] * (g - 3 + w[18])) * pow(s, -w[19])
-                if r != .again, increase.v < 1 { increase = Dual(1) }
+                let up: T = T.exp(w[17] * (w[18] + (g - 3)))
+                var increase: T = up * T.pow(s, -w[19])
+                if r != .again, increase.v < 1 { increase = T(1) }
                 s = clampS(s * increase)
             } else {
-                let R = pow(1 + factor * Double(review.days) / s, decay)
+                let base: T = factor * Double(review.days) / s + 1
+                let R: T = T.pow(base, decay)
                 observe?(R.v)
-                let p = R.v < 1e-6 ? Dual(1e-6) : (R.v > 1 - 1e-6 ? Dual(1 - 1e-6) : R)
-                loss = loss - (r == .again ? log(1 - p) : log(p))
+                let p: T = R.v < 1e-6 ? T(1e-6) : (R.v > 1 - 1e-6 ? T(1 - 1e-6) : R)
+                let miss: T = r == .again ? T.log(1 - p) : T.log(p)
+                loss = loss - miss
                 count += 1
+                let forget: T = T.exp((1 - R) * w[14])
                 if r == .again {
-                    let longTerm = w[11] * pow(d, -w[12]) * (pow(s + 1, w[13]) - 1) * exp((1 - R) * w[14])
-                    let shortTerm = s / exp(w[17] * w[18])
+                    let grow: T = T.pow(s + 1, w[13]) - 1
+                    let longTerm: T = w[11] * T.pow(d, -w[12]) * grow * forget
+                    let shortTerm: T = s / T.exp(w[17] * w[18])
                     s = clampS(longTerm.v < shortTerm.v ? longTerm : shortTerm)
                 } else {
-                    let hard = r == .hard ? w[15] : Dual(1)
-                    let easy = r == .easy ? w[16] : Dual(1)
-                    let gain = exp(w[8]) * (11 - d) * pow(s, -w[9]) * (exp((1 - R) * w[10]) - 1) * hard * easy
-                    s = clampS(s * (1 + gain))
+                    let hard: T = r == .hard ? w[15] : T(1)
+                    let easy: T = r == .easy ? w[16] : T(1)
+                    let spacing: T = T.exp((1 - R) * w[10]) - 1
+                    let room: T = 11 - d
+                    let gain: T = T.exp(w[8]) * room * T.pow(s, -w[9]) * spacing * hard * easy
+                    s = clampS(s * (gain + 1))
                 }
             }
-            let delta = -(w[6] * (g - 3))
-            let damped = d + (10 - d) * delta / 9
-            let easyD = w[4] - exp(w[5] * 3) + 1
+            let delta: T = -(w[6] * (g - 3))
+            let damped: T = d + (10 - d) * delta / 9
+            let easyD: T = w[4] - T.exp(w[5] * 3) + 1
             d = clampD(w[7] * easyD + (1 - w[7]) * damped)
         }
         final?(s, d)
@@ -350,9 +357,40 @@ public struct FSRSFitRecord: Codable, Equatable, Sendable {
 
 // MARK: - 기울기 계산
 
+/// forward 가 쓰는 수: 보통 수(Double)와 이중수(Dual)
+fileprivate protocol FSRSValue {
+    init(_ v: Double)
+    var v: Double { get }
+    static func + (a: Self, b: Self) -> Self
+    static func - (a: Self, b: Self) -> Self
+    static func * (a: Self, b: Self) -> Self
+    static func / (a: Self, b: Self) -> Self
+    static prefix func - (a: Self) -> Self
+    static func + (a: Self, b: Double) -> Self
+    static func - (a: Self, b: Double) -> Self
+    static func - (a: Double, b: Self) -> Self
+    static func * (a: Self, b: Double) -> Self
+    static func * (a: Double, b: Self) -> Self
+    static func / (a: Self, b: Double) -> Self
+    static func / (a: Double, b: Self) -> Self
+    static func exp(_ x: Self) -> Self
+    static func log(_ x: Self) -> Self
+    /// x^y (x > 0)
+    static func pow(_ x: Self, _ y: Self) -> Self
+    /// a^y (a > 0 인 상수)
+    static func pow(_ a: Double, _ y: Self) -> Self
+}
+
+extension Double: FSRSValue {
+    fileprivate var v: Double { self }
+    fileprivate static func exp(_ x: Double) -> Double { Foundation.exp(x) }
+    fileprivate static func log(_ x: Double) -> Double { Foundation.log(x) }
+    fileprivate static func pow(_ x: Double, _ y: Double) -> Double { Foundation.pow(x, y) }
+}
+
 /// 값과 매개변수 21개에 대한 기울기를 함께 들고 다니는 수 (전진 방식 자동 미분).
 /// 이 파일 밖에서는 보이지 않게 둔다: 연산자·함수 겹침이 다른 파일의 타입 검사를 느리게 하지 않게.
-fileprivate struct Dual {
+fileprivate struct Dual: FSRSValue {
     var v: Double
     var g: SIMD32<Double>
 
@@ -389,23 +427,23 @@ fileprivate struct Dual {
     static func / (a: Double, b: Dual) -> Dual { Dual(v: a / b.v, g: b.g * (-a / (b.v * b.v))) }
 }
 
-fileprivate func exp(_ x: Dual) -> Dual {
-    let e = Foundation.exp(x.v)
-    return Dual(v: e, g: x.g * e)
-}
+extension Dual {
+    static func exp(_ x: Dual) -> Dual {
+        let e = Foundation.exp(x.v)
+        return Dual(v: e, g: x.g * e)
+    }
 
-fileprivate func log(_ x: Dual) -> Dual { Dual(v: Foundation.log(x.v), g: x.g / x.v) }
+    static func log(_ x: Dual) -> Dual { Dual(v: Foundation.log(x.v), g: x.g / x.v) }
 
-/// x^y (x > 0)
-fileprivate func pow(_ x: Dual, _ y: Dual) -> Dual {
-    let v = Foundation.pow(x.v, y.v)
-    return Dual(v: v, g: (y.g * Foundation.log(x.v) + x.g * (y.v / x.v)) * v)
-}
+    static func pow(_ x: Dual, _ y: Dual) -> Dual {
+        let v = Foundation.pow(x.v, y.v)
+        return Dual(v: v, g: (y.g * Foundation.log(x.v) + x.g * (y.v / x.v)) * v)
+    }
 
-/// a^y (a > 0 인 상수)
-fileprivate func pow(_ a: Double, _ y: Dual) -> Dual {
-    let v = Foundation.pow(a, y.v)
-    return Dual(v: v, g: y.g * (v * Foundation.log(a)))
+    static func pow(_ a: Double, _ y: Dual) -> Dual {
+        let v = Foundation.pow(a, y.v)
+        return Dual(v: v, g: y.g * (v * Foundation.log(a)))
+    }
 }
 
 /// Adam (torch 기본값: β1 0.9, β2 0.999, ε 1e-8)

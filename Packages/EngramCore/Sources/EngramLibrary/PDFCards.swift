@@ -436,10 +436,15 @@ public enum PageTextExtractor {
         return pages(doc, skip: skip)
     }
 
+    /// 한 번에 읽는 쪽 수 (그보다 길면 앞쪽만).
+    /// 굵은 글씨를 보려고 읽는 attributedString 이 쪽마다 5~10ms 라서 800쪽이면 몇 초 걸린다 (뒤에서 읽는다).
+    /// PDFKit 이 글자 읽기를 한 줄로 처리해서, 문서를 여러 개 열어 동시에 읽어도 빨라지지 않았다 (v1.0 성능 기준에서 재 봄).
+    public static let maxPages = 800
+
     /// 쪽마다 글자와 굵은 글씨 (skip 쪽은 뺀다, 800쪽까지)
     public static func pages(_ doc: PDFDocument, skip: Set<Int> = []) -> [TermSuggester.PageText] {
         var pages: [TermSuggester.PageText] = []
-        for i in 0..<min(doc.pageCount, 800) where !skip.contains(i) {
+        for i in 0..<min(doc.pageCount, maxPages) where !skip.contains(i) {
             guard let page = doc.page(at: i), let attr = page.attributedString, attr.length > 0 else { continue }
             pages.append(TermSuggester.PageText(page: i, text: attr.string, emphasized: boldRuns(attr)))
         }

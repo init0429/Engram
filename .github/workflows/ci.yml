@@ -14,7 +14,7 @@ jobs:
   macos:
     name: 테스트와 맥 앱 빌드
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -28,6 +28,10 @@ jobs:
 
       - name: 공유 패키지 단위 테스트 (EngramCore, EngramLibrary)
         run: ./test.sh
+
+      # 카드 2만 장, 기록 10만 건, 1,000쪽 PDF (최적화 빌드). 걸린 시간은 ⏱ 줄로 남는다.
+      - name: 성능 기준
+        run: ./scripts/perf.sh 2>&1 | grep -E '⏱|✔|✘|error'; exit ${PIPESTATUS[0]}
 
       - name: 맥 앱 빌드 (경고도 실패로)
         run: |

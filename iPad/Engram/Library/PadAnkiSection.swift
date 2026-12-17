@@ -20,6 +20,7 @@ struct PadAnkiSection: View {
     var body: some View {
         Section {
             Button("Anki 덱 가져오기…") { importing = true }
+                .disabled(working)
             Button {
                 export()
             } label: {
@@ -64,30 +65,41 @@ struct PadAnkiSection: View {
     }
 
     private func importPicked(keep: Bool) {
-        var cards = 0, docs = 0, scheduled = 0, media = 0
-        var failures: [String] = []
-        for url in picked {
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let r = try AnkiPackage.importPackage(url, into: store, keepSchedule: keep)
-                cards += r.cards
-                docs += r.documents.count
-                scheduled += r.scheduled
-                media += r.withMedia
-            } catch {
-                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
-            }
-        }
+        let urls = picked
         picked = []
-        if cards > 0 { sync.syncSoon() }
-        var lines: [String] = []
-        if cards > 0 {
-            lines.append("카드 \(cards)장, 문서 \(docs)개를 가져왔어요.")
-            if keep { lines.append("Anki 일정을 이어 간 카드 \(scheduled)장") }
-            if media > 0 { lines.append("그림·소리가 있던 카드 \(media)장은 글자만 가져왔어요.") }
+        working = true
+        let folder = AnkiPackage.documentsFolder(store)
+        Task { @MainActor in
+            var cards = 0, docs = 0, scheduled = 0, media = 0
+            var failures: [String] = []
+            for url in urls {
+                do {
+                    try AnkiPackage.checkNotImported(url, in: store)
+                    // 덱 읽기와 PDF 만들기는 뒤에서 (카드가 수만 장이면 몇 초 걸린다)
+                    let prepared = try await Task.detached(priority: .userInitiated) { () throws -> AnkiPackage.Prepared in
+                        let access = url.startAccessingSecurityScopedResource()
+                        defer { if access { url.stopAccessingSecurityScopedResource() } }
+                        return try AnkiPackage.prepare(url, folder: folder, keepSchedule: keep)
+                    }.value
+                    let r = AnkiPackage.commit(prepared, into: store)
+                    cards += r.cards
+                    docs += r.documents.count
+                    scheduled += r.scheduled
+                    media += r.withMedia
+                } catch {
+                    failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+                }
+            }
+            working = false
+            if cards > 0 { sync.syncSoon() }
+            var lines: [String] = []
+            if cards > 0 {
+                lines.append("카드 \(cards)장, 문서 \(docs)개를 가져왔어요.")
+                if keep { lines.append("Anki 일정을 이어 간 카드 \(scheduled)장") }
+                if media > 0 { lines.append("그림·소리가 있던 카드 \(media)장은 글자만 가져왔어요.") }
+            }
+            message = (lines + failures).joined(separator: "\n")
         }
-        message = (lines + failures).joined(separator: "\n")
     }
 
     private func export() {

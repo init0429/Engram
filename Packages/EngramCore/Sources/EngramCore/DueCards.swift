@@ -31,12 +31,21 @@ public enum DueCards {
 
     /// 오늘부터 days 일 동안 날마다 예정된 복습 수 (0번째 = 오늘, 밀린 것 포함). 새 카드·보류 카드는 뺀다.
     public static func forecast(_ cards: [Card], days: Int, now: Date, calendar: Calendar = .current) -> [Int] {
+        guard days > 0 else { return [] }
         let start = calendar.startOfDay(for: now)
-        var out = Array(repeating: 0, count: max(0, days))
+        // 날마다 끝나는 때를 한 번만 구한다 (카드마다 달력을 부르면 2만 장에서 0.3초쯤 걸린다)
+        let ends: [Date] = (1...days).map { calendar.date(byAdding: .day, value: $0, to: start) ?? start.addingTimeInterval(Double($0) * 86_400) }
+        var out = Array(repeating: 0, count: days)
         for c in cards where !c.isSuspended && c.srs.phase != .new {
-            let d = calendar.dateComponents([.day], from: start, to: calendar.startOfDay(for: c.srs.due)).day ?? 0
-            let i = max(0, d)
-            if i < days { out[i] += 1 }
+            let due = c.srs.due
+            guard due < ends[days - 1] else { continue }
+            // due 보다 늦게 끝나는 첫날 (밀린 카드는 오늘)
+            var lo = 0, hi = days - 1
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if due < ends[mid] { hi = mid } else { lo = mid + 1 }
+            }
+            out[lo] += 1
         }
         return out
     }
