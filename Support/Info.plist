@@ -13,9 +13,11 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.12.0</string>
+    <string>1.0.0</string>
     <key>CFBundleVersion</key>
-    <string>12</string>
+    <string>13</string>
+    <key>EngramVersionLabel</key>
+    <string>1.0.0-rc.1</string>
     <key>EngramReleasesRepo</key>
     <string>init0429/Engram</string>
     <key>CFBundleIconFile</key>

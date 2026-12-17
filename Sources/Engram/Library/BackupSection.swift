@@ -62,7 +62,7 @@ struct BackupSection: View {
     }
 
     private var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        AppVersion.label(info: Bundle.main.infoDictionary) ?? "?"
     }
 
     private func makeBackup() {

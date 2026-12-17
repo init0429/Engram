@@ -45,9 +45,11 @@ jobs:
           # 예전 태그를 나중에 올려도 '최신'이 뒤로 가지 않게, 가장 높은 버전 태그일 때만 최신으로 둔다
           NEWEST=$(git ls-remote --tags --refs origin 'refs/tags/v*' | sed 's|.*refs/tags/||' | grep -v '[-]' | sort -V | tail -1)
           if [ "$TAG" = "$NEWEST" ]; then LATEST="--latest"; else LATEST="--latest=false"; fi
-          echo "가장 높은 태그: $NEWEST → $LATEST"
+          # v1.0.0-rc.1 처럼 '-' 가 든 태그는 사전 릴리스 (앱의 새 버전 알림은 사전 릴리스를 알리지 않는다)
+          case "$TAG" in *-*) PRE="--prerelease" ;; *) PRE="" ;; esac
+          echo "가장 높은 태그: $NEWEST → $LATEST $PRE"
           if [ -f "$NOTES" ]; then
-            gh release create "$TAG" build/release/* --verify-tag $LATEST --title "Engram ${TAG#v}" --notes-file "$NOTES"
+            gh release create "$TAG" build/release/* --verify-tag $LATEST $PRE --title "Engram ${TAG#v}" --notes-file "$NOTES"
           else
-            gh release create "$TAG" build/release/* --verify-tag $LATEST --title "Engram ${TAG#v}" --generate-notes
+            gh release create "$TAG" build/release/* --verify-tag $LATEST $PRE --title "Engram ${TAG#v}" --generate-notes
           fi

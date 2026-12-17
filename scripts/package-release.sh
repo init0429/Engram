@@ -10,8 +10,13 @@ cd "$(dirname "$0")/.."
 
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)"
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Support/Info.plist)"
-if [ -n "${1:-}" ] && [ "${1#v}" != "$VERSION" ]; then
-  echo "태그 $1 와 앱 버전 $VERSION 이 달라요. Support/Info.plist 와 iPad/project.yml 버전을 먼저 올려 주세요." >&2
+# 사전 릴리스(예: 1.0.0-rc.1)는 EngramVersionLabel 에 적는다. CFBundleShortVersionString 은 숫자와 점만 된다.
+LABEL="$(/usr/libexec/PlistBuddy -c 'Print :EngramVersionLabel' Support/Info.plist 2>/dev/null || true)"
+case "$LABEL" in "$VERSION"|"$VERSION"-*) ;; "") LABEL="$VERSION" ;; *)
+  echo "EngramVersionLabel $LABEL 이 앱 버전 $VERSION 으로 시작하지 않아요." >&2; exit 1 ;;
+esac
+if [ -n "${1:-}" ] && [ "${1#v}" != "$LABEL" ]; then
+  echo "태그 $1 와 앱 버전 $LABEL 이 달라요. Support/Info.plist 와 iPad/project.yml 버전을 먼저 올려 주세요." >&2
   exit 1
 fi
 
@@ -20,7 +25,7 @@ fi
 APP="build/Engram.app"
 ARCH="$(lipo -archs "$APP/Contents/MacOS/Engram" | tr ' ' '-')"
 OUT="build/release"
-ZIP="$OUT/Engram-$VERSION-mac-$ARCH.zip"
+ZIP="$OUT/Engram-$LABEL-mac-$ARCH.zip"
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
@@ -29,5 +34,5 @@ codesign --verify --deep --strict "$APP"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 (cd "$OUT" && shasum -a 256 ./*.zip | sed 's#\./##' > SHA256SUMS.txt)
 
-echo "✓ $ZIP ($(du -h "$ZIP" | cut -f1), 버전 $VERSION ($BUILD), $ARCH)"
+echo "✓ $ZIP ($(du -h "$ZIP" | cut -f1), 버전 $LABEL ($BUILD), $ARCH)"
 cat "$OUT/SHA256SUMS.txt"

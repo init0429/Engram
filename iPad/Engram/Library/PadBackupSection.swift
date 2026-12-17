@@ -76,7 +76,7 @@ struct PadBackupSection: View {
         NotificationCenter.default.post(name: PadReaderModel.saveAll, object: nil)
         store.saveNow()
         let source = LibraryBackup.source(store)
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let version = AppVersion.label(info: Bundle.main.infoDictionary) ?? "?"
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Backup", isDirectory: true)
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

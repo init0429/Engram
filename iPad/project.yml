@@ -12,8 +12,10 @@ options:
   developmentLanguage: ko
 settings:
   base:
-    MARKETING_VERSION: "0.12.0"
-    CURRENT_PROJECT_VERSION: "12"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "13"
+    # 사전 릴리스 이름 (앱 안 버전 표시와 새 버전 비교에 쓴다). 정식 릴리스면 비운다.
+    ENGRAM_VERSION_LABEL: "1.0.0-rc.1"
     SWIFT_VERSION: "5.0"
     # ── Apple 계정이 필요한 값 ──────────────────────────────
     DEVELOPMENT_TEAM: ""                                  # 팀 ID (10자리)

@@ -13,7 +13,7 @@ struct UsageReportSection: View {
                 Text("사용 통계")
                 Spacer()
                 Button("내용 보고 내보내기…") {
-                    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+                    let version = AppVersion.label(info: Bundle.main.infoDictionary) ?? "?"
                     report = UsageReport.make(store: store, appVersion: version, platform: "mac")
                 }
             }

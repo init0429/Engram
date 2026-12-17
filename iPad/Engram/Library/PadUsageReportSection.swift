@@ -38,7 +38,7 @@ struct PadUsageReportSection: View {
     }
 
     private func make() {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let version = AppVersion.label(info: Bundle.main.infoDictionary) ?? "?"
         let platform = UIDevice.current.userInterfaceIdiom == .phone ? "iphone" : "ipad"
         let r = UsageReport.make(store: store, appVersion: version, platform: platform)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("UsageReport", isDirectory: true)

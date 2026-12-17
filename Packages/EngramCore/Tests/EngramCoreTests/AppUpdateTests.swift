@@ -35,6 +35,37 @@ struct AppUpdateTests {
         #expect(try [v("1.0"), v("0.9.2"), v("0.10")].max() == v("1.0.0"))
     }
 
+    @Test("사전 릴리스는 같은 번호의 정식 버전보다 앞이다")
+    func prerelease() throws {
+        func v(_ s: String) throws -> AppVersion { try #require(AppVersion(s)) }
+        #expect(try v("v1.0.0-rc.1").prerelease == "rc.1")
+        #expect(try v("v1.0.0-rc.1").description == "1.0.0-rc.1")
+        #expect(try v("0.12.0") < v("1.0.0-rc.1"))
+        #expect(try v("1.0.0-rc.1") < v("1.0.0-rc.2"))
+        #expect(try v("1.0.0-rc.2") < v("1.0.0-rc.10"))
+        #expect(try v("1.0.0-beta") < v("1.0.0-rc.1"))
+        #expect(try v("1.0.0-rc.1") < v("1.0.0"))
+        #expect(try v("1.0.0") < v("1.0.1-rc.1"))
+        #expect(try v("1.0.0-rc.1") != v("1.0.0"))
+        #expect(try Set([v("1.0.0-rc.1"), v("1.0-rc.1"), v("1.0.0")]).count == 2)
+        // rc 를 쓰는 사람에게 정식 1.0.0 을 알린다. 0.x 정식 사용자에게 rc 는 알리지 않는다 (사전 릴리스라서).
+        #expect(UpdatePolicy.offers(release("v1.0.0"), current: try v("1.0.0-rc.1"), skipped: nil, manual: false))
+        #expect(!UpdatePolicy.offers(release("v1.0.0-rc.1", prerelease: true), current: try v("0.12.0"),
+                                     skipped: nil, manual: true))
+        #expect(!UpdatePolicy.offers(release("v0.12.0"), current: try v("1.0.0-rc.1"), skipped: nil, manual: true))
+    }
+
+    @Test("Info.plist 에 사전 릴리스 이름이 있으면 그것을 버전으로 쓴다")
+    func label() {
+        #expect(AppVersion.label(info: ["CFBundleShortVersionString": "1.0.0", "EngramVersionLabel": "1.0.0-rc.1"])
+                == "1.0.0-rc.1")
+        #expect(AppVersion.label(info: ["CFBundleShortVersionString": "1.0.0", "EngramVersionLabel": ""]) == "1.0.0")
+        #expect(AppVersion.label(info: ["CFBundleShortVersionString": "1.0.0",
+                                        "EngramVersionLabel": "$(ENGRAM_VERSION_LABEL)"]) == "1.0.0")
+        #expect(AppVersion.label(info: ["CFBundleShortVersionString": "0.12.0"]) == "0.12.0")
+        #expect(AppVersion.label(info: nil) == nil)
+    }
+
     @Test("GitHub 응답에서 태그, 페이지, 맥 압축 파일을 꺼낸다")
     func decode() throws {
         let json = """

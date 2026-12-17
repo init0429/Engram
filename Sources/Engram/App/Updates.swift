@@ -27,7 +27,7 @@ final class UpdateCenter: ObservableObject {
     }
 
     var currentVersion: String? {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        AppVersion.label(info: Bundle.main.infoDictionary)
     }
 
     /// 이 빌드가 새 버전을 확인할 수 있는지 (.app 으로 실행했고 저장소가 정해져 있을 때)
