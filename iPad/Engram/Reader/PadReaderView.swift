@@ -207,7 +207,7 @@ struct MarkChooser: View {
                 }
                 .accessibilityLabel("형광펜 \(m.label)")
                 .accessibilityHint(m.hint)
-                .accessibilityAddTraits(mark == m ? .isSelected : [])
+                .accessibilitySelected(mark == m)
                 .help(m.hint)
             }
         }

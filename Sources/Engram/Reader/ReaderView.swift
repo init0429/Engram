@@ -1,4 +1,5 @@
 import AppKit
+import EngramViews
 import PDFKit
 import SwiftUI
 
@@ -467,7 +468,7 @@ struct MarkPicker: View {
                 .help("\(m.label) (\(m.shortcut))\n\(m.hint)")
                 .accessibilityLabel("형광펜 \(m.label)")
                 .accessibilityHint(m.hint)
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilitySelected(selected)
             }
         }
         .padding(2)
@@ -528,7 +529,7 @@ struct PenPalette: View {
                 .buttonStyle(.plain)
                 .help("마커 (M)")
                 .accessibilityLabel("마커")
-                .accessibilityAddTraits(pen.marker ? .isSelected : [])
+                .accessibilitySelected(pen.marker)
             }
             .padding(2)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))

@@ -39,11 +39,16 @@ struct SketchTests {
     func resize() throws {
         let old = try #require(SketchMapping(region: region, canvas: CGSize(width: 400, height: 400)))
         let new = try #require(SketchMapping(region: region, canvas: CGSize(width: 900, height: 300)))
-        let t = SketchMapping.transform(from: old, to: new)
+        let r = SketchMapping.resize(from: old, to: new)
         for p in [CGPoint(x: 120, y: 510), CGPoint(x: 250, y: 590)] {
-            let moved = old.toCanvas(p).applying(t)
+            let q = old.toCanvas(p)
+            let moved = CGPoint(x: q.x * r.scale + r.dx, y: q.y * r.scale + r.dy)
             let expected = new.toCanvas(p)
             #expect(abs(moved.x - expected.x) < 1e-9 && abs(moved.y - expected.y) < 1e-9)
+            #if canImport(CoreGraphics)
+            let viaTransform = q.applying(SketchMapping.transform(from: old, to: new))
+            #expect(abs(viaTransform.x - expected.x) < 1e-9 && abs(viaTransform.y - expected.y) < 1e-9)
+            #endif
         }
     }
 

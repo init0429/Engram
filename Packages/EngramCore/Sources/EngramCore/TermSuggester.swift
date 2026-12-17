@@ -216,7 +216,7 @@ public enum TermSuggester {
             prev = ch
         }
         guard !pattern.isEmpty, let re = try? NSRegularExpression(pattern: pattern) else { return nil }
-        let ns = pageText as NSString
+        let ns = NSString(string: pageText)
 
         // 빈칸을 뺀 원문과, 그 글자가 원문의 몇 번째인지
         var squashed: [unichar] = []
@@ -288,7 +288,7 @@ public enum TermSuggester {
     /// 한 문장에서 찾은 (용어, 종류)
     static func definitions(in sentence: String, fullText: String = "") -> [(String, CardSuggestion.Kind)] {
         var out: [(String, CardSuggestion.Kind)] = []
-        let ns = sentence as NSString
+        let ns = NSString(string: sentence)
         let whole = NSRange(location: 0, length: ns.length)
         for p in patterns {
             guard let m = p.re.firstMatch(in: sentence, range: whole), m.range(at: 1).location != NSNotFound else { continue }

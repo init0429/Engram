@@ -19,6 +19,9 @@ public struct ParsonsBoard: View {
         self.monospaced = monospaced
     }
 
+    /// 글자 크기 설정을 따른다. body 밖에 둬야 예전 Swift(CI) 가 타입 검사를 빨리 끝낸다
+    private var lineFont: Font { monospaced ? Font.callout.monospaced() : Font.body }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -32,7 +35,7 @@ public struct ParsonsBoard: View {
                 ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
                     HStack(spacing: 6) {
                         Text(line)
-                            .font(monospaced ? .callout.monospaced() : .body)
+                            .font(lineFont)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                         if !locked {

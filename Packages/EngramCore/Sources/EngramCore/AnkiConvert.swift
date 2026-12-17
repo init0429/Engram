@@ -79,7 +79,7 @@ public enum AnkiConvert {
             if s == before { break }
         }
         let regex = try! NSRegularExpression(pattern: #"\{\{([^{}]+)\}\}"#)
-        let ns = s as NSString
+        let ns = NSString(string: s)
         var out = ""
         var last = 0
         for m in regex.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
@@ -100,7 +100,7 @@ public enum AnkiConvert {
 
     private static func replaceSections(_ s: String, fields: [String: String]) -> String {
         let regex = try! NSRegularExpression(pattern: #"\{\{([#^])([^{}]+)\}\}(.*?)\{\{/\2\}\}"#, options: [.dotMatchesLineSeparators])
-        let ns = s as NSString
+        let ns = NSString(string: s)
         var out = ""
         var last = 0
         for m in regex.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
@@ -130,7 +130,7 @@ public enum AnkiConvert {
 
     /// 글자 안의 빈칸들 (나온 차례대로)
     public static func clozes(in text: String) -> [Cloze] {
-        let ns = text as NSString
+        let ns = NSString(string: text)
         return clozeRegex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { m in
             let hint = m.range(at: 3).location == NSNotFound ? nil : ns.substring(with: m.range(at: 3))
             return Cloze(number: Int(ns.substring(with: m.range(at: 1))) ?? 1, answer: ns.substring(with: m.range(at: 2)),
@@ -140,7 +140,7 @@ public enum AnkiConvert {
 
     /// 빈칸 number 를 가린 글자. 다른 빈칸은 답을 보여 준다. blank 가 nil 이면 모두 보여 준다.
     public static func clozeText(_ text: String, hiding number: Int?, blank: (Cloze) -> String = { c in "[\(c.hint ?? "...")]" }) -> String {
-        let ns = text as NSString
+        let ns = NSString(string: text)
         var out = ""
         var last = 0
         for m in clozeRegex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {

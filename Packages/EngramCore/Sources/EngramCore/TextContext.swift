@@ -42,7 +42,7 @@ public enum TextContext {
 
     /// 선택 범위(페이지 글자 기준)를 둘러싼 문장. 같은 말이 페이지에 여러 번 나와도 정확하다.
     public static func sentence(around range: NSRange, in pageText: String) -> String? {
-        let ns = pageText as NSString
+        let ns = NSString(string: pageText)
         guard range.location != NSNotFound, range.length > 0, NSMaxRange(range) <= ns.length else { return nil }
         let stops = CharacterSet(charactersIn: ".!?。！？\u{2022}")
 

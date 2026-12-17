@@ -98,13 +98,13 @@ struct TermSuggesterTests {
         let sentence = "세포 호흡은 포도당을 분해해 에너지를 얻는 과정을 말한다."
         let r = TermSuggester.locate(term: "세포 호흡", sentence: sentence, in: raw)
         #expect(r == NSRange(location: 22, length: 5))
-        #expect((raw as NSString).substring(with: r!) == "세포\n호흡")
+        #expect(NSString(string: raw).substring(with: r!) == "세포\n호흡")
         #expect(TermSuggester.locate(term: "세포 호흡", sentence: "다른 문장이다.", in: raw) == nil)
         #expect(TermSuggester.locate(term: "세포 호흡", sentence: "다른 문장이다.", in: raw, anywhere: true)?.location == 3)
         // 낱말 가운데서 줄이 바뀐 곳
         let wrapped = "반응이 일어나는 곳을 엽록\n체라고 한다."
         let w = TermSuggester.locate(term: "엽록체", sentence: "반응이 일어나는 곳을 엽록체라고 한다.", in: wrapped)
-        #expect(w.map { (wrapped as NSString).substring(with: $0) } == "엽록\n체")
+        #expect(w.map { NSString(string: wrapped).substring(with: $0) } == "엽록\n체")
     }
 
     @Test("PDF 줄바꿈: 낱말 가운데서 끊긴 줄은 붙이고, 짧은 제목 줄은 문장과 나눈다")

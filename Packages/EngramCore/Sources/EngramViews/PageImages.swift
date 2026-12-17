@@ -30,6 +30,13 @@ extension Image {
 }
 
 extension View {
+    /// 고른 상태를 VoiceOver 에 알린다. `.accessibilityAddTraits(on ? .isSelected : [])` 처럼 쓰면
+    /// 예전 Swift(CI) 가 화면 body 전체 타입 검사를 오래 끌어서 따로 둔다.
+    public func accessibilitySelected(_ on: Bool) -> some View {
+        let traits: AccessibilityTraits = on ? .isSelected : AccessibilityTraits()
+        return accessibilityAddTraits(traits)
+    }
+
     /// 맥은 링크 모양 버튼, iPad·iPhone 은 테두리 없는 버튼
     @ViewBuilder
     public func linkButtonStyle() -> some View {

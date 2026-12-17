@@ -46,14 +46,21 @@ public struct SketchMapping: Equatable, Sendable {
         return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
     }
 
-    /// 그림판 크기가 바뀌었을 때(화면 돌리기) 이미 그린 선을 옮기는 변환. 같은 쪽 자리에 그대로 남는다.
-    public static func transform(from old: SketchMapping, to new: SketchMapping) -> CGAffineTransform {
+    /// 그림판 크기가 바뀌었을 때(화면 돌리기) 이미 그린 선을 옮기는 배율과 이동. 같은 쪽 자리에 그대로 남는다.
+    /// q' = q × scale + (dx, dy)
+    public static func resize(from old: SketchMapping, to new: SketchMapping) -> (scale: CGFloat, dx: CGFloat, dy: CGFloat) {
         let k = new.scale / old.scale
         // q' = new.fitted.origin + (q - old.fitted.origin) * k
-        return CGAffineTransform(a: k, b: 0, c: 0, d: k,
-                                 tx: new.fitted.minX - old.fitted.minX * k,
-                                 ty: new.fitted.minY - old.fitted.minY * k)
+        return (k, new.fitted.minX - old.fitted.minX * k, new.fitted.minY - old.fitted.minY * k)
     }
+
+    #if canImport(CoreGraphics)
+    /// `resize` 를 그림(PencilKit)에 바로 쓰는 변환. Linux Foundation 에는 CGAffineTransform 이 없다.
+    public static func transform(from old: SketchMapping, to new: SketchMapping) -> CGAffineTransform {
+        let r = resize(from: old, to: new)
+        return CGAffineTransform(a: r.scale, b: 0, c: 0, d: r.scale, tx: r.dx, ty: r.dy)
+    }
+    #endif
 }
 
 public enum SketchRegion {

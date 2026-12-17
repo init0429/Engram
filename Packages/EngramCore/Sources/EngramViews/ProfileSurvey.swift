@@ -416,7 +416,7 @@ private struct ChoiceTile: View {
                 .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 1.5))
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilitySelected(selected)
     }
 }
 
@@ -440,7 +440,7 @@ private struct Chip: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilitySelected(selected)
     }
 }
 
