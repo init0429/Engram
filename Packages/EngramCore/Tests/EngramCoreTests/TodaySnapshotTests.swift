@@ -98,10 +98,12 @@ struct TodaySnapshotTests {
         other.due = 4
         #expect(!other.sameContent(as: s))
         #expect(TodaySnapshot.decode(Data("{}".utf8)) == nil)
-        // App Group 을 정하지 않았으면 적지 않는다
+        #if os(macOS) || os(iOS)
+        // App Group 을 정하지 않았으면 적지 않는다 (App Group 은 Apple 기기에만 있다)
         #expect(TodaySnapshot.sharedURL(group: nil) == nil)
         #expect(TodaySnapshot.sharedURL(group: "") == nil)
         #expect(TodaySnapshot.sharedURL(group: "$(ENGRAM_APP_GROUP)") == nil)
         #expect(!s.save(group: ""))
+        #endif
     }
 }
