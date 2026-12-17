@@ -48,6 +48,16 @@ public enum Mark: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var makesCard: Bool { self == .key || self == .definition }
 
+    /// 색을 구별하기 어려워도 알 수 있게 종류마다 다른 모양 (SF Symbols)
+    public var symbol: String {
+        switch self {
+        case .key: return "star.fill"
+        case .definition: return "book.closed.fill"
+        case .example: return "lightbulb.fill"
+        case .confusion: return "questionmark"
+        }
+    }
+
     public var shortcut: String {
         switch self {
         case .key: return "1"

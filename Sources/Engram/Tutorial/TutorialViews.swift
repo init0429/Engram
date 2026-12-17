@@ -57,6 +57,7 @@ struct TutorialCoach: View {
             }
             .buttonStyle(.plain)
             .help(collapsed ? "펼치기" : "접기")
+            .accessibilityLabel(collapsed ? "튜토리얼 펼치기" : "튜토리얼 접기")
             Button {
                 tutorial.end()
             } label: {
@@ -67,6 +68,7 @@ struct TutorialCoach: View {
             }
             .buttonStyle(.plain)
             .help("튜토리얼 닫기")
+            .accessibilityLabel("튜토리얼 닫기")
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 14)

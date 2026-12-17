@@ -154,6 +154,7 @@ struct UpdateBanner: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .help("닫기")
+            .accessibilityLabel("새 버전 알림 닫기")
         }
         .padding(.vertical, 12)
         .padding(.horizontal, 14)

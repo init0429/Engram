@@ -194,12 +194,20 @@ struct MarkChooser: View {
                 Button {
                     mark = m
                 } label: {
+                    // 색과 함께 모양으로도 구별한다 (핵심 별, 정의 책, 예시 전구, 모르겠음 물음표)
                     Circle()
                         .fill(Color(uiColor: PlatformColor(m.solidRGBA)))
                         .frame(width: 22, height: 22)
+                        .overlay {
+                            Image(systemName: m.symbol)
+                                .font(.system(size: 10, weight: .heavy))
+                                .foregroundStyle(.white)
+                        }
                         .overlay(Circle().strokeBorder(Color.primary, lineWidth: mark == m ? 2.5 : 0))
                 }
-                .accessibilityLabel(m.label)
+                .accessibilityLabel("형광펜 \(m.label)")
+                .accessibilityHint(m.hint)
+                .accessibilityAddTraits(mark == m ? .isSelected : [])
                 .help(m.hint)
             }
         }

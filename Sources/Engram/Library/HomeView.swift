@@ -86,6 +86,7 @@ struct HomeView: View {
                 }
                 .buttonStyle(.borderless)
                 .help("다시 보지 않기")
+                .accessibilityLabel("계획 안내 다시 보지 않기")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

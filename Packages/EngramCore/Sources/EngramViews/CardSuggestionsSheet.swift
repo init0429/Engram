@@ -55,6 +55,7 @@ public struct CardSuggestionBanner: View {
             }
             .buttonStyle(.borderless)
             .help("닫기 (더 보기 메뉴의 '카드 후보 보기'에서 언제든 열 수 있어요)")
+            .accessibilityLabel("카드 후보 알림 닫기")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -185,7 +186,8 @@ public struct CardSuggestionsSheet<Source: CardCandidateSource>: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(item.term).font(.body.weight(.semibold))
-                    Text(item.kind.label)
+                    Label(item.kind.label, systemImage: item.mark.symbol)
+                        .labelStyle(.titleAndIcon)
                         .font(.caption2.weight(.medium))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)

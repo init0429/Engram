@@ -269,6 +269,7 @@ struct PadRootView: View {
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
+            .accessibilityLabel("\(folder.name) 폴더 메뉴")
         }
     }
 

@@ -32,7 +32,7 @@ public struct ParsonsBoard: View {
                 ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
                     HStack(spacing: 6) {
                         Text(line)
-                            .font(monospaced ? .system(size: 14, design: .monospaced) : .system(size: 16))
+                            .font(monospaced ? .callout.monospaced() : .body)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                         if !locked {
@@ -40,11 +40,13 @@ public struct ParsonsBoard: View {
                                 Image(systemName: "chevron.up")
                             }
                             .buttonStyle(.borderless)
+                            .accessibilityLabel("\(i + 1)번째 줄 위로")
                             .disabled(i == 0)
                             Button { move(i, by: 1) } label: {
                                 Image(systemName: "chevron.down")
                             }
                             .buttonStyle(.borderless)
+                            .accessibilityLabel("\(i + 1)번째 줄 아래로")
                             .disabled(i == lines.count - 1)
                         } else {
                             Image(systemName: isRight(i) ? "checkmark" : "xmark")

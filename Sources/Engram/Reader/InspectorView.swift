@@ -169,6 +169,7 @@ struct InspectorView: View {
                         }
                         .buttonStyle(.plain)
                         .help("카드 삭제")
+                        .accessibilityLabel("카드 삭제")
                     }
                     .padding(8)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))

@@ -405,6 +405,7 @@ struct SourceChangedBanner: View {
             }
             .buttonStyle(.borderless)
             .help("닫기")
+            .accessibilityLabel("알림 닫기")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -447,15 +448,14 @@ struct MarkPicker: View {
                     controller.mark = m
                     controller.tool = .highlight
                 } label: {
+                    // 색과 함께 모양으로도 구별한다 (핵심 별, 정의 책, 예시 전구, 모르겠음 물음표)
                     Circle()
                         .fill(m.color)
                         .overlay(Circle().strokeBorder(Color.primary.opacity(0.3), lineWidth: 1))
                         .overlay {
-                            if m.makesCard {
-                                Image(systemName: "plus")
-                                    .font(.system(size: 8, weight: .heavy))
-                                    .foregroundStyle(.white)
-                            }
+                            Image(systemName: m.symbol)
+                                .font(.system(size: 8, weight: .heavy))
+                                .foregroundStyle(.white)
                         }
                         .frame(width: 16, height: 16)
                         .padding(3)
@@ -465,6 +465,9 @@ struct MarkPicker: View {
                 }
                 .buttonStyle(.plain)
                 .help("\(m.label) (\(m.shortcut))\n\(m.hint)")
+                .accessibilityLabel("형광펜 \(m.label)")
+                .accessibilityHint(m.hint)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .padding(2)
@@ -524,6 +527,8 @@ struct PenPalette: View {
                 }
                 .buttonStyle(.plain)
                 .help("마커 (M)")
+                .accessibilityLabel("마커")
+                .accessibilityAddTraits(pen.marker ? .isSelected : [])
             }
             .padding(2)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
@@ -537,6 +542,7 @@ struct PenPalette: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .help("펜 설정")
+            .accessibilityLabel("펜 설정")
         }
     }
 }
@@ -789,6 +795,7 @@ struct PretestBanner: View {
             }
             .buttonStyle(.borderless)
             .help("그냥 읽기")
+            .accessibilityLabel("먼저 떠올리기 건너뛰고 그냥 읽기")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -834,6 +841,7 @@ struct TextRecognitionBanner: View {
             }
             .buttonStyle(.borderless)
             .help("이 문서에서는 다시 묻지 않기 (더 보기 메뉴에서 언제든 할 수 있어요)")
+            .accessibilityLabel("글자 인식 안내 닫기")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -905,6 +913,7 @@ struct CoachBubble: View {
             }
             .buttonStyle(.borderless)
             .help("닫기")
+            .accessibilityLabel("닫기")
         }
         .padding(12)
         .frame(maxWidth: 420, alignment: .leading)

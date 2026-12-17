@@ -68,9 +68,10 @@ public struct ChoicePad: View {
                 Button {
                     toggle(n)
                 } label: {
+                    // 글자 크기 설정을 따른다 (보기 칸도 함께 커진다)
                     Text(ProblemSpec.circled(n))
-                        .font(.system(size: 24, weight: .semibold))
-                        .frame(width: 52, height: 46)
+                        .font(.title2.weight(.semibold))
+                        .frame(minWidth: 52, minHeight: 46)
                 }
                 .buttonStyle(.bordered)
                 .tint(tint(n))

@@ -268,6 +268,7 @@ struct DayDetail: View {
                 Button(action: onClose) { Image(systemName: "xmark") }
                     .buttonStyle(.borderless)
                     .help("닫기")
+                    .accessibilityLabel("닫기")
             }
 
             if count == 0 && seconds < 1 {

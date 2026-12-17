@@ -156,6 +156,7 @@ struct FolderView: View {
             } label: {
                 Image(systemName: "ellipsis.circle").font(.title2)
             }
+            .accessibilityLabel("폴더 메뉴")
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()

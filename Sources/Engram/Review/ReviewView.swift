@@ -643,6 +643,7 @@ struct ReviewView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
+                .accessibilityLabel("카드 메뉴")
             }
         }
         .padding(.horizontal, 24)
@@ -804,7 +805,7 @@ struct ReviewView: View {
         case .cloze where card.hasTextCloze && !showImage:
             VStack(alignment: .leading, spacing: 14) {
                 if let m = card.mark {
-                    Label(m.label, systemImage: "highlighter")
+                    Label(m.label, systemImage: m.symbol)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(m.color)
                 }

@@ -202,6 +202,7 @@ struct Sidebar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(isCollapsed(folder.id) ? "\(folder.name) 펼치기" : "\(folder.name) 접기")
             Image(systemName: "folder.fill")
                 .foregroundStyle(folder.color)
             Text(folder.name).lineLimit(1)
