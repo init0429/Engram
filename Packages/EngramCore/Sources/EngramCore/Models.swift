@@ -1,4 +1,6 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
 import Foundation
 
 /// 화면 색을 플랫폼과 상관없이 적어 두는 값 (sRGB, 0~1). 맥은 NSColor, iPad 는 UIColor 로 바꿔 쓴다.

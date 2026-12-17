@@ -1,4 +1,6 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
 import Foundation
 
 // 그려서 떠올리기 (v0.11, iPad): 가리개 카드가 가린 그림을 기억해서 그린 다음 원본과 겹쳐 본다.

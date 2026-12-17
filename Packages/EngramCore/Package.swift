@@ -6,6 +6,20 @@ import PackageDescription
 // - EngramLibrary: 라이브러리 저장소(Store), 공부 설정, iCloud 동기화, PDF 위 카드 만들기 (파일·PDFKit)
 // - EngramViews: 두 앱이 같이 쓰는 SwiftUI 화면 (프로필 설문, 문제 카드, 질문 만들기, 카드 후보 등)
 // 위젯은 EngramCoreModel(EngramCore 만)을 쓴다. 위젯은 메모리가 작아 저장소·화면 코드를 싣지 않는다.
+#if os(Linux)
+// Linux(나중에 Android 앱이 같은 코어를 쓸지 미리 확인하는 CI)에서는 순수 로직인 EngramCore 만 빌드하고 테스트한다.
+// EngramLibrary·EngramViews 는 PDFKit·SwiftUI 가 있어야 한다.
+let package = Package(
+    name: "EngramCore",
+    products: [
+        .library(name: "EngramCoreModel", targets: ["EngramCore"]),
+    ],
+    targets: [
+        .target(name: "EngramCore"),
+        .testTarget(name: "EngramCoreTests", dependencies: ["EngramCore"]),
+    ]
+)
+#else
 let package = Package(
     name: "EngramCore",
     platforms: [.macOS(.v14), .iOS(.v17)],
@@ -34,3 +48,4 @@ let package = Package(
         ),
     ]
 )
+#endif
