@@ -87,7 +87,7 @@ final class AppState: ObservableObject {
 
     func presentOpenPanel() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = ImportKind.contentTypes
+        panel.allowedContentTypes = ImportKind.contentTypes + [UTType(filenameExtension: "apkg")].compactMap { $0 }
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.message = "공부할 파일을 고르세요. 사진은 여러 장 고르면 한 문서로 묶여요."
@@ -96,7 +96,14 @@ final class AppState: ObservableObject {
         }
     }
 
-    func open(urls: [URL]) {
+    func open(urls all: [URL]) {
+        // Anki 덱은 카드로 가져온다
+        let anki = all.filter { $0.pathExtension.lowercased() == "apkg" }
+        if !anki.isEmpty {
+            DispatchQueue.main.async { self.importAnki(anki) }
+        }
+        let urls = all.filter { $0.pathExtension.lowercased() != "apkg" }
+        guard !urls.isEmpty else { return }
         // Keynote·Pages·Numbers 는 바꾸지 않고 PDF 로 내보내라고 안내한다
         let iWork = urls.filter { ImportKind.of($0) == .iwork }
         let supported = urls.filter { Importer.isSupported($0) && ImportKind.of($0) != .iwork }
@@ -416,6 +423,110 @@ final class AppState: ObservableObject {
             alert.informativeText = "그림으로 된 카드 \(result.skipped)장은 텍스트로 옮길 수 없어서 뺐어요."
             alert.runModal()
         }
+    }
+
+    // MARK: Anki 덱
+
+    func presentAnkiImport() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "apkg")].compactMap { $0 }
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.message = "Anki에서 내보낸 덱(.apkg)을 고르세요."
+        if panel.runModal() == .OK { importAnki(panel.urls) }
+    }
+
+    /// .apkg 를 카드로 가져온다. 덱마다 카드 목록 PDF 문서가 하나씩 생긴다.
+    func importAnki(_ urls: [URL]) {
+        let ask = NSAlert()
+        ask.messageText = urls.count == 1 ? "Anki 덱 \(urls[0].lastPathComponent)을 가져올까요?" : "Anki 덱 \(urls.count)개를 가져올까요?"
+        ask.informativeText = """
+        덱마다 카드 목록 PDF가 하나씩 생기고, 카드는 그 문서에 들어가요.
+        Anki에서 복습하던 일정을 이어 가거나, 모두 새 카드로 시작할 수 있어요.
+        """
+        ask.addButton(withTitle: "일정 이어 가기")
+        ask.addButton(withTitle: "새 카드로 시작")
+        ask.addButton(withTitle: "취소")
+        let answer = ask.runModal()
+        guard answer != .alertThirdButtonReturn else { return }
+        let keep = answer == .alertFirstButtonReturn
+
+        var total = (documents: [UUID](), cards: 0, scheduled: 0, suspended: 0, skipped: 0, withMedia: 0)
+        var failures: [String] = []
+        for url in urls {
+            do {
+                let r = try AnkiPackage.importPackage(url, into: store, keepSchedule: keep)
+                total.documents += r.documents
+                total.cards += r.cards
+                total.scheduled += r.scheduled
+                total.suspended += r.suspended
+                total.skipped += r.skipped
+                total.withMedia += r.withMedia
+            } catch {
+                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+        if let first = total.documents.first { selection = .document(first) }
+
+        let alert = NSAlert()
+        if total.cards > 0 {
+            alert.messageText = "카드 \(total.cards)장을 가져왔어요"
+            var lines = ["문서 \(total.documents.count)개가 생겼어요."]
+            if keep { lines.append("Anki 일정을 이어 간 카드 \(total.scheduled)장, 나머지는 새 카드예요.") }
+            if total.suspended > 0 { lines.append("Anki에서 멈춘 카드 \(total.suspended)장은 멈춘 채로 가져왔어요.") }
+            if total.withMedia > 0 { lines.append("그림·소리가 들어간 카드 \(total.withMedia)장은 글자만 가져왔어요.") }
+            if total.skipped > 0 { lines.append("내용이 없는 카드 \(total.skipped)장은 뺐어요.") }
+            lines += failures
+            alert.informativeText = lines.joined(separator: "\n")
+        } else {
+            alert.alertStyle = .warning
+            alert.messageText = "가져오지 못했어요"
+            alert.informativeText = failures.joined(separator: "\n")
+        }
+        alert.runModal()
+    }
+
+    /// 카드를 Anki 덱(.apkg)으로. 그림 카드는 쪽 그림을 함께 넣는다.
+    func exportAnkiPackage(docID: UUID? = nil) {
+        let cards = docID.map { store.cards(docID: $0) } ?? store.realCards
+        guard !cards.isEmpty else { NSSound.beep(); return }
+        let base = docID.flatMap { store.document($0)?.title } ?? "Engram"
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(base) 카드.apkg"
+        panel.allowedContentTypes = [UTType(filenameExtension: "apkg") ?? .data]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let titles = Dictionary(store.documents.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+        do {
+            let report = try AnkiPackage.export(cards, title: { titles[$0] ?? "문서" },
+                                                images: Self.ankiImages, to: url)
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+            if report.skipped > 0 {
+                let alert = NSAlert()
+                alert.messageText = "카드 \(report.notes)장을 내보냈어요"
+                alert.informativeText = "원본 PDF를 찾지 못한 그림 카드 \(report.skipped)장은 뺐어요."
+                alert.runModal()
+            }
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+
+    /// 그림 카드의 앞·뒤를 PNG 로. 문제 카드는 문제 영역과 풀이 영역을 쓴다.
+    private static func ankiImages(_ card: Card) -> (front: Data, back: Data)? {
+        let cache = PageImageCache.shared
+        if card.problem != nil, let rect = card.rect {
+            guard let front = cache.region(docID: card.docID, page: card.page, rect: rect)?.pngData else { return nil }
+            var back = front
+            if let spec = card.problem, let page = spec.solutionPage, let solution = spec.solutionRect,
+               let data = cache.region(docID: card.docID, page: page, rect: solution)?.pngData {
+                back = data
+            }
+            return (front, back)
+        }
+        guard let front = cache.image(for: card, masked: true)?.pngData,
+              let back = cache.image(for: card, masked: false)?.pngData else { return nil }
+        return (front, back)
     }
 
     // MARK: 명령 팔레트

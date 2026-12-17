@@ -17,7 +17,7 @@ struct ContentView: View {
             detail
         }
         .dropDestination(for: URL.self) { urls, _ in
-            let files = urls.filter { Importer.isSupported($0) }
+            let files = urls.filter { Importer.isSupported($0) || $0.pathExtension.lowercased() == "apkg" }
             guard !files.isEmpty else { return false }
             app.open(urls: files)
             return true
@@ -258,7 +258,8 @@ struct Sidebar: View {
                 }
                 Divider()
                 Button("학습 노트 내보내기…") { app.exportNotes(docID: doc.id) }
-                Button("카드 내보내기 (Anki)…") { app.exportCards(docID: doc.id) }
+                Button("카드 내보내기 (Anki 덱)…") { app.exportAnkiPackage(docID: doc.id) }
+                Button("카드 내보내기 (Anki CSV)…") { app.exportCards(docID: doc.id) }
                 Button("필기 포함 PDF로 저장…") { app.exportAnnotatedPDF(doc) }
                 Divider()
                 if doc.isImported {

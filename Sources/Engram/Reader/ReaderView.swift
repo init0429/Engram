@@ -365,6 +365,7 @@ struct ReaderView: View {
             }
             Divider()
             Button("학습 노트 내보내기 (Markdown)…") { app.exportNotes(docID: controller.docID) }
+            Button("이 문서 카드 내보내기 (Anki 덱)…") { app.exportAnkiPackage(docID: controller.docID) }
             Button("이 문서 카드 내보내기 (Anki CSV)…") { app.exportCards(docID: controller.docID) }
             if let record = Store.shared.document(controller.docID) {
                 Button("필기 포함 PDF로 저장…") { app.exportAnnotatedPDF(record) }

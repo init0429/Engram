@@ -466,6 +466,17 @@ public final class Store: ObservableObject {
         scheduleSave()
     }
 
+    /// 한꺼번에 넣는다 (덱 가져오기처럼 수천 장일 때). 이미 있는 id 는 건너뛴다.
+    public func addCards(_ new: [Card]) {
+        guard !new.isEmpty else { return }
+        var seen = Set(cards.map(\.id))
+        var batch: [Card] = []
+        batch.reserveCapacity(new.count)
+        for card in new where seen.insert(card.id).inserted { batch.append(card) }
+        cards.append(contentsOf: batch)
+        scheduleSave()
+    }
+
     public func updateCard(_ card: Card) {
         guard let i = cards.firstIndex(where: { $0.id == card.id }) else { return }
         cards[i] = card

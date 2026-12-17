@@ -168,3 +168,11 @@ enum PageRenderer {
         }
     }
 }
+
+extension NSImage {
+    /// PNG 데이터 (Anki 내보내기용)
+    var pngData: Data? {
+        guard let cg = cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        return NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])
+    }
+}

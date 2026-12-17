@@ -89,6 +89,8 @@ struct EngramApp: App {
                 Button("명령 팔레트…") { AppState.shared.showPalette = true }
                     .keyboardShortcut("k", modifiers: .command)
                 Divider()
+                Button("Anki 덱 가져오기 (.apkg)…") { AppState.shared.presentAnkiImport() }
+                Button("모든 카드 내보내기 (Anki 덱)…") { AppState.shared.exportAnkiPackage() }
                 Button("모든 카드 내보내기 (Anki CSV)…") { AppState.shared.exportCards() }
                 Divider()
                 Text("도구: V 선택, H 형광펜, P 펜, E 지우개, O 가리개, Q 질문")

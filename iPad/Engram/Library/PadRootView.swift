@@ -531,6 +531,7 @@ struct PadSettingsView: View {
                     Toggle("가리기에서 떠올렸는지 묻기", isOn: $settings.recallFeedback)
                 }
                 PadBackupSection()
+                PadAnkiSection()
                 Section {
                     if let label = focus.label(in: store) {
                         LabeledContent("지금 복습하는 폴더", value: label)
